@@ -24,10 +24,8 @@ These profiles compile against the matching CMS APIs and isolate their outputs. 
 `UmbracoMajorVersion` property when packing the Core and Search projects.
 DemoStorefront requires the default v19 profile.
 
-Compile profiles use the minimum supported CMS dependencies. For installed-package smoke tests,
-use the latest stable release in each supported major, or the latest prerelease for an unreleased
-major, and verify the CMS version loaded by the host. Record upstream CMS failures separately
-from integration regressions.
+Compile against the minimum supported CMS dependencies and run installed-package smoke tests
+against the latest release in each supported major.
 
 The [package test project](src/Integrations.Umbraco.Tests) groups Core and Search tests by mapping,
 indexing, search, dashboard, tracking and compatibility, independently of the sample.
