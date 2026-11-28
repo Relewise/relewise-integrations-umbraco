@@ -18,6 +18,8 @@ internal sealed class MappingOperation(
     public IServiceProvider Services { get; } = services;
     public CancellationToken CancellationToken { get; } = token;
     public bool FullRebuild { get; init; }
+    public HashSet<Guid> ExcludedSources { get; } = [];
+    public Func<Guid, Task<object?>>? ResolveMappingInputAsync { get; set; }
 
     public void ClaimIdentity(Type entityType, string id, Guid nodeKey)
     {

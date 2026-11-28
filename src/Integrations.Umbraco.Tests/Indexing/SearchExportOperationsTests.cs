@@ -15,6 +15,8 @@ using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.Mapping;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Relewise.Integrations.Umbraco.Search.Indexing;
+using Relewise.Integrations.Umbraco.Search;
+using Relewise.Integrations.Umbraco.Search.Mapping;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.HostedServices;
@@ -499,9 +501,12 @@ public class SearchExportOperationsTests
                 services.AddSingleton(contexts.Object);
                 services.AddSingleton(Mock.Of<IPublishedContentStatusFilteringService>());
             });
+        List<Trackable[]> tracked = fixture.Tracked;
+        var failures = new Queue<bool>([fail]);
         fixture.Strategy.Setup(value => value.RebuildAsync(It.IsAny<ContentIndexInfo>(), It.IsAny<CancellationToken>()))
             .Returns(async (ContentIndexInfo index, CancellationToken token) =>
             {
+                token.ThrowIfCancellationRequested();
                 for (var i = 0; i < keys.Length; i++)
                 {
                     await index.Indexer.AddOrUpdateAsync(
@@ -513,8 +518,8 @@ public class SearchExportOperationsTests
                         protection: null);
                     if (i == 100)
                     {
-                        Assert.True(fixture.Tracked.Count > 0);
-                        if (fail)
+                        Assert.True(tracked.Count > 0);
+                        if (failures.TryDequeue(out bool shouldFail) && shouldFail)
                             throw new InvalidOperationException("Discovery failed after a delivered batch");
                     }
                 }
@@ -524,7 +529,6 @@ public class SearchExportOperationsTests
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Writer.RebuildAsync());
             fixture.Reader.VerifyNoOtherCalls();
-            fail = false;
         }
 
         int preceding = fixture.Tracked.Count;
@@ -533,6 +537,115 @@ public class SearchExportOperationsTests
         Assert.All(fixture.Tracked.SelectMany(batch => batch), update => Assert.IsType<ContentUpdate>(update));
         fixture.Reader.Verify(value => value.QueryAsync(
             It.IsAny<ContentQuery>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task DeltaAndRebuildMapPreparedCallbacksAndHonorFieldWithdrawal(bool rebuild, bool direct)
+    {
+        var key = Guid.NewGuid();
+        var type = new Mock<IPublishedContentType>();
+        type.SetupGet(value => value.Alias).Returns("article");
+        type.SetupGet(value => value.Variations).Returns(ContentVariation.Culture);
+        var node = new Mock<IPublishedContent>();
+        node.SetupGet(value => value.Key).Returns(key);
+        node.SetupGet(value => value.ContentType).Returns(type.Object);
+        var cache = new Mock<IPublishedContentCache>();
+        cache.Setup(value => value.GetById(key)).Returns(node.Object);
+        var context = new Mock<IUmbracoContext>();
+        context.SetupGet(value => value.Content).Returns(cache.Object);
+        var contexts = new Mock<IUmbracoContextFactory>();
+        contexts.Setup(value => value.EnsureUmbracoContext()).Returns(() =>
+            new UmbracoContextReference(context.Object, isRoot: false, Mock.Of<IUmbracoContextAccessor>()));
+        await using var fixture = new Fixture(options =>
+        {
+            options.UseContentKeysAsIds = true;
+            options.ConfigureSearch();
+            options.MapContent("article", mapping =>
+            {
+                mapping.AdministrativeActions = AdministrativeActionPolicy.None();
+                mapping.MapIndexField(entity => entity.DisplayName, "computedHeading");
+                mapping.MapIndexData("computedStock");
+            });
+        }, configureServices: services =>
+        {
+            services.AddSingleton(contexts.Object);
+            services.AddSingleton(Mock.Of<IPublishedContentStatusFilteringService>());
+        });
+        SearchExportOperations writer = fixture.Writer;
+        List<Trackable[]> tracked = fixture.Tracked;
+        var currentFields = new List<IndexField>
+        {
+            new("computedHeading", new IndexValue { Texts = ["Pipeline replacement"] }, "en-US", null),
+            new("computedStock", new IndexValue { Integers = [20] }, null, null)
+        };
+        async Task Callback(ContentIndexInfo index)
+        {
+            await index.Indexer.AddOrUpdateAsync(index.IndexAlias, key, UmbracoObjectTypes.Document,
+                [new Variation("en-US", null)], currentFields, protection: null);
+        }
+
+        fixture.Strategy.Setup(value => value.RebuildAsync(It.IsAny<ContentIndexInfo>(), It.IsAny<CancellationToken>()))
+            .Returns((ContentIndexInfo index, CancellationToken _) => Callback(index));
+        fixture.Strategy.Setup(value => value.HandleAsync(It.IsAny<IEnumerable<ContentIndexInfo>>(),
+                It.IsAny<IEnumerable<ContentChange>>(), It.IsAny<CancellationToken>()))
+            .Returns((IEnumerable<ContentIndexInfo> indexes, IEnumerable<ContentChange> _, CancellationToken _) =>
+                Callback(Assert.Single(indexes)));
+
+        async Task<ContentUpdate> ExportAsync()
+        {
+            tracked.Clear();
+            if (direct)
+            {
+                var batch = new ExportSourceBatch();
+                batch.Keys.Add(key);
+                batch.Documents[key] = IndexingKeyCollector.CreateDocument(
+                    [new Variation("en-US", null)], protection: null, currentFields);
+                await writer.ApplyDocumentsAsync(batch, CancellationToken.None);
+            }
+            else if (rebuild)
+            {
+                await writer.RebuildAsync();
+            }
+            else
+            {
+                await writer.ExportAsync([key]);
+            }
+
+            return Assert.Single(tracked.SelectMany(batch => batch).OfType<ContentUpdate>());
+        }
+
+        ContentUpdate initial = await ExportAsync();
+        Assert.Equal("Pipeline replacement", Assert.Single(initial.Content.DisplayName!.Values!).Text);
+        Assert.Equal(20d, initial.Content.Data!["computedStock"]!.ValueAs<double>());
+        currentFields.Clear();
+        ContentUpdate removed = await ExportAsync();
+        Assert.Null(removed.Content.Data!["computedStock"]);
+        Assert.True(removed.Content.DisplayName!.Values is null or { Count: 0 });
+        node.Verify(value => value.GetProperty(It.IsAny<string>()), Times.Never);
+        if (direct)
+            fixture.Strategy.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ExplicitNativeDeletionDoesNotRecollectAndReexportTheDocument()
+    {
+        var key = Guid.NewGuid();
+        var contents = new Mock<IContentService>();
+        contents.Setup(value => value.GetById(key)).Returns(
+            Mock.Of<IContent>(content => content.ContentType ==
+                Mock.Of<ISimpleContentType>(type => type.Alias == "article")));
+        await using var fixture = new Fixture(configureServices: services => services.AddSingleton(contents.Object));
+        var removed = new ExportSourceBatch();
+        removed.Keys.Add(key);
+
+        await fixture.Writer.ApplyDocumentsAsync(removed, CancellationToken.None);
+
+        var action = Assert.IsType<ContentAdministrativeAction>(Assert.Single(Assert.Single(fixture.Tracked)));
+        Assert.Equal(ContentAdministrativeAction.UpdateKind.Disable, action.Kind);
+        fixture.Strategy.VerifyNoOtherCalls();
     }
 
     private sealed class Fixture : IAsyncDisposable

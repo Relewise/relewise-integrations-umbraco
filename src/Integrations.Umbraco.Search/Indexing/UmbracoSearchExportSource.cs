@@ -17,14 +17,17 @@ namespace Relewise.Integrations.Umbraco.Search.Indexing;
 
 internal sealed class UmbracoSearchExportSource(
     IPublishedContentChangeStrategy strategy,
-    IDocumentNavigationQueryService navigation)
+    IDocumentNavigationQueryService navigation,
+    RelewiseUmbracoConfiguration? configuration = null)
 {
+    private bool CaptureFields => configuration == null || configuration.Mappings.Any(m => m.RequiresPreparedFields);
+
     public async Task<ExportSourceBatch> CollectAsync(ExportChange[] changes, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 
         var batch = new ExportSourceBatch();
-        var collector = new IndexingKeyCollector(batch, navigation);
+        var collector = new IndexingKeyCollector(batch, navigation, CaptureFields);
 
         await strategy.HandleAsync(
             [new ContentIndexInfo(SearchExportOperations.IndexAlias, [UmbracoObjectTypes.Document], collector)],
@@ -44,7 +47,7 @@ internal sealed class UmbracoSearchExportSource(
         CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var indexer = new RebuildBatchIndexer(navigation, write, token);
+        var indexer = new RebuildBatchIndexer(navigation, write, CaptureFields, token);
 
         await strategy.RebuildAsync(
             new ContentIndexInfo(SearchExportOperations.IndexAlias, [UmbracoObjectTypes.Document], indexer),

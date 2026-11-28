@@ -1,10 +1,12 @@
 using Relewise.Client.DataTypes;
 using Relewise.Client.Requests.Search.Settings;
 using Relewise.Integrations.Umbraco.DemoStorefront.Integration.Converters;
+using Relewise.Integrations.Umbraco.DemoStorefront.Integration.Indexing;
 using Relewise.Integrations.Umbraco.DemoStorefront.Integration.Mapping;
 using Relewise.Integrations.Umbraco.DemoStorefront.Site;
 using Relewise.Integrations.Umbraco.Mapping;
 using Relewise.Integrations.Umbraco.Search;
+using Relewise.Integrations.Umbraco.Search.Mapping;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using static Relewise.Integrations.Umbraco.DemoStorefront.DemoConstants;
 using UmbracoConstants = Umbraco.Cms.Core.Constants;
@@ -38,8 +40,9 @@ internal static class DemoConfiguration
             mapping =>
             {
                 mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace(policy => policy.DeltaUpdates = false);
-                mapping.Map(entity => entity.DisplayName, PropertyAliases.Heading);
+                mapping.MapIndexField(entity => entity.DisplayName, PropertyAliases.Heading);
                 mapping.MapData(PropertyAliases.BodyText);
+                mapping.MapIndexData(EditorialSearchFields.SummaryField, field => field.Collection = true);
                 mapping.MapData(PropertyAliases.HeroImage);
                 mapping.MapData(PropertyAliases.ContentRows, data => data.UseConverter<EditorialBlocksConverter>());
                 mapping.MapData(PropertyAliases.PageGrid, data => data.UseConverter<EditorialBlocksConverter>());
@@ -51,8 +54,9 @@ internal static class DemoConfiguration
             mapping =>
             {
                 mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace(); // Full entity in both export flows.
-                mapping.Map(entity => entity.DisplayName, PropertyAliases.Heading);
+                mapping.MapIndexField(entity => entity.DisplayName, PropertyAliases.Heading);
                 mapping.MapData(PropertyAliases.BodyText);
+                mapping.MapIndexData(EditorialSearchFields.SummaryField, field => field.Collection = true);
                 mapping.MapData(PropertyAliases.Score);
                 mapping.MapData(PropertyAliases.ContentRows, data => data.UseConverter<EditorialBlocksConverter>());
                 mapping.MapData(PropertyAliases.PageGrid, data => data.UseConverter<EditorialBlocksConverter>());
@@ -77,7 +81,8 @@ internal static class DemoConfiguration
                 mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace(policy => policy.DeltaUpdates = false);
                 // Commerce contributions use the default partial-update policy and AdministrativeActionPolicy.None().
 
-                mapping.Map(product => product.DisplayName, PropertyAliases.Heading);
+                mapping.MapIndexField(product => product.DisplayName, PropertyAliases.Heading,
+                    field => field.UseConverter<PreparedHeadingConverter>());
                 mapping.Map(
                     product => product.ListPrice,
                     PropertyAliases.ListPrice,
@@ -88,13 +93,14 @@ internal static class DemoConfiguration
                     property => property.UseConverter<PriceConverter>());
 
                 mapping.MapData(PropertyAliases.BodyText);
+                mapping.MapIndexData(EditorialSearchFields.SummaryField, field => field.Collection = true);
                 mapping.MapData(PropertyAliases.HeroImage);
 
                 mapping.BrandFrom(PropertyAliases.Brand);
 
                 mapping.AdditionalCategoriesFrom(PropertyAliases.ExtraCategories);
 
-                mapping.MapData(PropertyAliases.Stock);
+                mapping.MapIndexData(PropertyAliases.Stock);
                 mapping.MapData(PropertyAliases.ProductType); // Editable classification for genuine alternatives.
                 mapping.MapData(PropertyAliases.WeightGrams);
                 mapping.MapData(PropertyAliases.Capacity);
@@ -111,7 +117,7 @@ internal static class DemoConfiguration
                         variant.UpdatePolicy =
                             EntityUpdatePolicy.ClearAndReplace(policy => policy.DeltaUpdates = false);
 
-                        variant.Map(productVariant => productVariant.DisplayName, PropertyAliases.Heading);
+                        variant.MapIndexField(productVariant => productVariant.DisplayName, PropertyAliases.Heading);
 
                         variant.MapData(PropertyAliases.BodyText);
                         variant.MapData(PropertyAliases.Color);

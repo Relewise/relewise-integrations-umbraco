@@ -7,7 +7,7 @@ namespace Relewise.Integrations.Umbraco.Mapping;
 /// </summary>
 public class DataMappingOptions
 {
-    internal Type? ConverterType { get; private set; }
+    internal Type? ConverterType { get; set; }
 
     internal DataMappingOptions(string sourcePropertyAlias)
     {

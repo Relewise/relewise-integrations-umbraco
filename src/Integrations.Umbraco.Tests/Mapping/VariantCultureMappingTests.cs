@@ -13,9 +13,11 @@ namespace Relewise.Integrations.Umbraco.Tests.Mapping;
 public class VariantCultureMappingTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MapsPublishedChildrenAcrossCulturesAndRetainsOnlyParentCultures(bool englishOnly)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task MapsPublishedChildrenAcrossCulturesAndRetainsOnlyParentCultures(bool englishOnly, bool excluded)
     {
         IPublishedContent product = Node("product", "en-US", "da-DK");
         IPublishedContent english = Node("variant", "en-US");
@@ -75,6 +77,9 @@ public class VariantCultureMappingTests
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         var configuration = provider.GetRequiredService<RelewiseUmbracoConfiguration>();
         await using var operation = new MappingOperation(provider, CancellationToken.None);
+        if (excluded)
+            operation.ExcludedSources.Add(english.Key);
+
         string[] cultures = englishOnly ? ["en-US"] : ["en-US", "da-DK"];
         MappedEntity mapped = await new EntityMapper(configuration).MapAsync(
             product,
@@ -86,7 +91,7 @@ public class VariantCultureMappingTests
         Guid[] expected = englishOnly ? [english.Key, invariant.Key] : [danish.Key, english.Key, invariant.Key];
         cache.Verify(value => value.GetById(preview: false, draftKey), Times.Never);
         cache.Verify(value => value.GetById(preview: false, unpublishedAncestorKey), Times.Never);
-        Assert.Equal(expected, mapped.Variants.Select(variant => variant.NodeKey));
+        Assert.Equal(expected.Except(operation.ExcludedSources), mapped.Variants.Select(variant => variant.NodeKey));
         Assert.All(mapped.Variants, variant => Assert.Equal(variant.NodeKey.ToString("D"), variant.Id));
     }
 

@@ -109,17 +109,7 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
 
             foreach (IPropertyMapping mapping in definition.Properties)
             {
-                IPublishedProperty property = RequiredProperty(source, mapping.SourcePropertyAlias);
-
-                await mapping.ApplyAsync(
-                    entity,
-                    new PropertyMappingContext(
-                        source,
-                        source,
-                        property,
-                        cultures,
-                        mapping.DestinationProperty,
-                        operation));
+                await mapping.ApplyAsync(entity, source, cultures, operation);
             }
 
             var converter =
@@ -127,6 +117,13 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
 
             foreach (DataMapping mapping in definition.DataMappings)
             {
+                if (mapping.PreparedConversion != null)
+                {
+                    data.Add(mapping.Options.DataKey,
+                        await mapping.PreparedConversion(source, cultures, operation));
+                    continue;
+                }
+
                 IPublishedProperty property = RequiredProperty(source, mapping.SourcePropertyAlias);
                 IAsyncRelewisePropertyValueConverter? selected = mapping.Options.ConverterType == null
                     ? null
@@ -247,6 +244,9 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
         {
             foreach (IPublishedContent child in PublishedChildren(source.Key, operation))
             {
+                if (operation.ExcludedSources.Contains(child.Key))
+                    continue;
+
                 if (!child.ContentType.Alias.Equals(
                         variantMapping.DocumentTypeAlias,
                         StringComparison.OrdinalIgnoreCase))

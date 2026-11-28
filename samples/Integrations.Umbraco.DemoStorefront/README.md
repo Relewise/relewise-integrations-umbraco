@@ -101,6 +101,7 @@ key-building method; package metadata uses the integration's `RelewiseDataKeys`.
 | Example | What it demonstrates | Source |
 | --- | --- | --- |
 | Products and Variants | SKU-based canonical IDs, built-in properties, child Variants, Brand and additional Category references | [DemoConfiguration.cs](Integration/DemoConfiguration.cs) |
+| Prepared Search fields | Native heading/stock values and a contributed summary, alongside existing property converters | [EditorialSearchFields.cs](Integration/Indexing/EditorialSearchFields.cs), [PreparedHeadingConverter.cs](Integration/Converters/PreparedHeadingConverter.cs) |
 | Multi-currency prices | An asynchronous typed converter reads native Umbraco Block List currency/amount entries | [PriceConverter.cs](Integration/Converters/PriceConverter.cs) |
 | Product enrichment | An entity mapper runs last and writes native Boolean availability and per-currency sale flags | [DemoProductMapper.cs](Integration/Mapping/DemoProductMapper.cs) |
 | Localized editorial content | Culture-aware conversion of rich text, nested Block Lists and Block Grid areas; hidden blocks are excluded | [EditorialBlocksConverter.cs](Integration/Converters/EditorialBlocksConverter.cs), [EditorialBlockText.cs](Integration/Converters/EditorialBlockText.cs) |

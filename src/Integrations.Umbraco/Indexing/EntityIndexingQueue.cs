@@ -85,7 +85,7 @@ internal sealed class EntityIndexingQueue(
         return ExecuteAsync(cancellation => indexing.RebuildAsync(permanentlyDelete, cancellation), token);
     }
 
-    private async Task ExecuteAsync(
+    public async Task ExecuteAsync(
         Func<CancellationToken, Task> action,
         CancellationToken token)
     {

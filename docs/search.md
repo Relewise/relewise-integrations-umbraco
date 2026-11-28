@@ -129,8 +129,9 @@ export the same change twice. Explicit exports and dashboard rebuild actions use
 the configured indexing flow too. Call `ConfigureSearch` only once across all
 registration callbacks; repeated calls are rejected.
 Umbraco determines which documents and published variations enter the indexing flow.
-The integration's entity mappings and converters determine the exported Relewise values;
-custom Umbraco index fields do not replace those mappings.
+The integration's mappings determine how those values become Relewise entities. Existing
+`Map`, `MapData`, `AutoMap` and converters retain their published-property behavior.
+Use the prepared-field mappings below to consume Umbraco Search's contributed or modified fields.
 
 Named query providers do not add indexing pipelines or create additional Relewise
 indexes. Every provider uses the Dataset's default Relewise index.
@@ -139,6 +140,54 @@ Without `DefaultPublishedContentProviderAlias`, queries through Umbraco's defaul
 published-content provider keep their existing search implementation. Setting it
 replaces query resolution for that alias; Examine's indexer and change strategy remain registered. Draft content, media,
 members, and elements retain their existing search providers.
+
+## Map prepared indexing fields
+
+Import `Relewise.Integrations.Umbraco.Search.Mapping` and call `ConfigureSearch()`.
+Prepared field names need not correspond to properties on the document:
+
+```csharp
+options.MapProduct("product", mapping =>
+{
+    mapping.IdFromProperty("sku"); // Canonical identity still comes from the document.
+    mapping.MapIndexField(product => product.DisplayName, "heading"); // Prepared localized text.
+    mapping.MapIndexData("stock"); // Prepared invariant integer becomes numeric Data.
+    mapping.MapIndexData("searchSummary"); // May be contributed by a custom Umbraco content indexer.
+    mapping.Map(product => product.ListPrice, "listPrices",
+        property => property.UseConverter<PriceConverter>()); // Existing converter reads the rich property value.
+});
+options.ConfigureSearch(); // Query providers remain optional.
+```
+
+`MapIndexField` accepts an optional `IndexFieldMappingOptions<TValue>` callback;
+`MapIndexData` accepts `IndexDataMappingOptions`, including `DataKey` and `Collection`.
+Data is scalar by default; set `Collection = true` for lists, including single-item lists.
+Multiple values otherwise require a converter. Both methods support
+`UseConverter<TConverter>()`. The converter implements `IIndexFieldConverter<TValue>`
+(`DataValue?` for Data) and returns `ValueTask<TValue>` from `ConvertAsync(context, token)`.
+Its context exposes the document's prepared `IndexField` values and `SourceFieldName`, so a
+converter can combine surrounding fields as well as the selected input. It also provides the owning document, published
+cultures, destination, scoped services and cancellation token. Concrete converter registrations use
+normal DI lifetimes; converters created by the integration are disposed after the export.
+See [PreparedHeadingConverter](../samples/Integrations.Umbraco.DemoStorefront/Integration/Converters/PreparedHeadingConverter.cs).
+
+Prepared mappings honor fields supplied by `IContentIndexer` and changes made in
+`ContentIndexingNotification`. They never substitute a published property when a field is
+absent. Missing Data maps to null, and missing multilingual values produce an empty value;
+removal of previously stored values still follows the [update policy](entity-mapping.md#entity-update-policy).
+A missing non-nullable scalar destination fails rather than inventing a value.
+
+Default conversion supports localized text, keywords, invariant integers/decimals and
+collections. Dates become round-trip ISO 8601 text in Data. Text relevance tiers are combined;
+they do not configure Relewise ranking. A scalar built-in destination requires a single
+compatible value; `Multilingual` accepts one text per culture and `List<int>` accepts integers.
+Use a typed converter for currencies, localized numeric Data, mixed value types or segments.
+Unsupported shapes fail explicitly. Existing published-property mappings remain available for
+media, pickers, blocks and other editor-specific objects, and entity mappers still run last.
+
+For querying prepared Data, configure `provider.MapData<T>()` with the actual stored key,
+type and localization; a property editor's schema cannot describe a contributed or replaced
+field. This uses the same direct Relewise field queries and does not add search requests.
 
 ## Product prices
 

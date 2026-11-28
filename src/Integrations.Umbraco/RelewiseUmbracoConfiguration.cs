@@ -88,6 +88,9 @@ public class RelewiseUmbracoConfiguration
 
         Mappings = new MappingCollection(mappings.Values);
         ExportSystemConfiguration = options.ExportSystemConfiguration;
+        if (ExportSystemConfiguration == null && Mappings.Any(mapping => mapping.RequiresPreparedFields))
+            throw new InvalidOperationException("Prepared-field mappings require ConfigureSearch().");
+
         ExportSystemConfiguration?.Validate(Mappings);
 
         _trackableDocTypes = mappings.Where(x => x.Value.TrackViews)

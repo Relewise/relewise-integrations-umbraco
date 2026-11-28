@@ -18,7 +18,8 @@ namespace Relewise.Integrations.Umbraco.Search.Indexing;
 
 internal sealed class IndexingKeyCollector(
     ExportSourceBatch batch,
-    IDocumentNavigationQueryService navigation) : IIndexer
+    IDocumentNavigationQueryService navigation,
+    bool captureFields = true) : IIndexer
 {
     public Task AddOrUpdateAsync(
         string indexAlias,
@@ -29,14 +30,15 @@ internal sealed class IndexingKeyCollector(
         ContentProtection? protection)
     {
         batch.Keys.Add(id);
-        batch.Documents[id] = CreateDocument(variations, protection);
+        batch.Documents[id] = CreateDocument(variations, protection, captureFields ? fields : []);
 
         return Task.CompletedTask;
     }
 
     public static ExportSourceDocument CreateDocument(
         IEnumerable<Variation> variations,
-        ContentProtection? protection)
+        ContentProtection? protection,
+        IEnumerable<IndexField> fields)
     {
         Variation[] snapshot = [.. variations];
         return new ExportSourceDocument(
@@ -46,7 +48,10 @@ internal sealed class IndexingKeyCollector(
                     .Select(variation => variation.Culture?.ToLowerInvariant() ?? string.Empty)
                     .Distinct()
             ],
-            protection == null ? null : [.. protection.AccessIds]);
+            protection == null ? null : [.. protection.AccessIds])
+        {
+            MappingInput = new PreparedIndexFields(fields)
+        };
     }
 
     public Task DeleteAsync(string indexAlias, IEnumerable<Guid> ids)

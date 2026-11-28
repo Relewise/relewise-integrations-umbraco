@@ -4,12 +4,14 @@ using Relewise.Integrations.Umbraco.DemoStorefront.Features.Cart;
 using Relewise.Integrations.Umbraco.DemoStorefront.Features.Recommendations;
 using Relewise.Integrations.Umbraco.DemoStorefront.Integration;
 using Relewise.Integrations.Umbraco.DemoStorefront.Integration.Converters;
+using Relewise.Integrations.Umbraco.DemoStorefront.Integration.Indexing;
 using Relewise.Integrations.Umbraco.DemoStorefront.Integration.Tracking;
 using Relewise.Integrations.Umbraco.DemoStorefront.Seeding;
 using Relewise.Integrations.Umbraco.DemoStorefront.Setup;
 using Relewise.Integrations.Umbraco.DemoStorefront.Site;
 using Relewise.Integrations.Umbraco.Services;
 using Umbraco.Cms.Core.HostedServices;
+using Umbraco.Cms.Core.Notifications;
 using static Relewise.Integrations.Umbraco.DemoStorefront.DemoConstants;
 
 namespace Relewise.Integrations.Umbraco.DemoStorefront;
@@ -69,6 +71,7 @@ internal static class Program
 
             builder.Services.AddAsyncValueConverter<ImageUrlConverter>();
 
+            umbraco.AddNotificationHandler<ContentIndexingNotification, EditorialSearchFields>();
             umbraco.AddRelewise(DemoConfiguration.Configure);
         }
 

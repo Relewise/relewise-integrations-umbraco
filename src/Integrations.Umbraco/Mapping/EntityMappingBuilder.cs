@@ -109,8 +109,26 @@ public class EntityMappingBuilder<TEntity> where TEntity : class
         string sourcePropertyAlias,
         Action<PropertyMappingOptions<TValue>>? configure = null)
     {
-        ArgumentNullException.ThrowIfNull(destinationProperty);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePropertyAlias);
+        PropertyInfo property = DestinationProperty(destinationProperty);
+
+        var options = new PropertyMappingOptions<TValue>();
+
+        configure?.Invoke(options);
+
+        Definition.AddProperty(
+            property.Name,
+            new PropertyMapping<TEntity, TValue>(
+                sourcePropertyAlias,
+                property.Name,
+                Assignment(destinationProperty),
+                options.Converter,
+                options.ConverterType));
+    }
+
+    internal static PropertyInfo DestinationProperty<TValue>(Expression<Func<TEntity, TValue>> destinationProperty)
+    {
+        ArgumentNullException.ThrowIfNull(destinationProperty);
 
         if (destinationProperty.Body is not MemberExpression
             {
@@ -125,25 +143,18 @@ public class EntityMappingBuilder<TEntity> where TEntity : class
                 nameof(destinationProperty));
         }
 
-        var options = new PropertyMappingOptions<TValue>();
+        return property;
+    }
 
-        configure?.Invoke(options);
-
+    internal static Action<TEntity, TValue> Assignment<TValue>(Expression<Func<TEntity, TValue>> destinationProperty)
+    {
         ParameterExpression value = Expression.Parameter(typeof(TValue), "value");
-        Action<TEntity, TValue> assign = Expression.Lambda<Action<TEntity, TValue>>(
+        return Expression.Lambda<Action<TEntity, TValue>>(
                 Expression.Assign(destinationProperty.Body, value),
                 destinationProperty.Parameters[0],
                 value)
             .Compile();
 
-        Definition.AddProperty(
-            property.Name,
-            new PropertyMapping<TEntity, TValue>(
-                sourcePropertyAlias,
-                property.Name,
-                assign,
-                options.Converter,
-                options.ConverterType));
     }
 
     /// <summary>

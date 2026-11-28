@@ -1,0 +1,311 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using Relewise.Client.DataTypes;
+using Relewise.Integrations.Umbraco.Mapping;
+using Relewise.Integrations.Umbraco.Search;
+using Relewise.Integrations.Umbraco.Search.Indexing;
+using Relewise.Integrations.Umbraco.Search.Mapping;
+using Umbraco.Cms.Core.Models.PublishedContent;
+#if !UMBRACO_SEARCH_ADDON
+using Umbraco.Cms.Core.Search.Indexing;
+#endif
+using Umbraco.Cms.Core.Services;
+#if UMBRACO_SEARCH_ADDON
+using Umbraco.Cms.Search.Core.Models.Indexing;
+#endif
+
+namespace Relewise.Integrations.Umbraco.Tests.Mapping;
+
+public class PreparedFieldMappingTests
+{
+    [Fact]
+    public void PreparedMappingsRequireSearchAtConfigurationTime()
+    {
+        Assert.Throws<InvalidOperationException>(() => MappingTestServices.Create(options =>
+            options.MapContent("article", mapping => mapping.MapIndexData("computed"))));
+    }
+
+    [Fact]
+    public async Task PreparedBuiltInMappingUsesContributedValuesWithoutReadingPublishedProperty()
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services,
+            Field("heading", new IndexValue { Texts = ["Prepared heading"] }, "en-US"),
+            Field("heading", new IndexValue { Texts = ["Forberedt titel"] }, "da-DK"));
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexField(entity => entity.DisplayName, "heading");
+        var source = new Mock<IPublishedContent>(MockBehavior.Strict);
+        source.SetupGet(value => value.Key).Returns(Guid.NewGuid());
+        var entity = new Content("article");
+
+        await Assert.Single(mapping.Definition.Properties).ApplyAsync(
+            entity, source.Object, ["en-US", "da-DK"], operation);
+
+        Assert.Equal(new[] { "Prepared heading", "Forberedt titel" }, entity.DisplayName!.Values!.Select(v => v.Text));
+        source.Verify(value => value.GetProperty(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MissingAndRemovedFieldsNeverFallBackToPublishedProperties()
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services);
+        var source = Mock.Of<IPublishedContent>();
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexData("computed");
+        mapping.MapIndexField(entity => entity.DisplayName, "heading");
+        var entity = new Content("article");
+
+        Assert.Null(await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
+            source, ["en-US"], operation));
+        await Assert.Single(mapping.Definition.Properties).ApplyAsync(entity, source, ["en-US"], operation);
+        Assert.True(entity.DisplayName!.Values is null or { Count: 0 });
+        Mock.Get(source).Verify(value => value.GetProperty(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DefaultDataPreservesNumericTypeAndInvariantValueWithoutCultureCopies()
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation =
+            Operation(services, Field("stock", new IndexValue { Integers = [20] }));
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexData("stock", options => options.DataKey = "inventory");
+        DataMapping data = Assert.Single(mapping.Definition.DataMappings);
+
+        DataValue? value = await data.PreparedConversion!.Invoke(
+            Mock.Of<IPublishedContent>(), ["en-US", "da-DK"], operation);
+
+        Assert.Equal("inventory", data.Options.DataKey);
+        Assert.Equal(20d, value!.ValueAs<double>());
+    }
+
+    [Fact]
+    public async Task LocalizedTextCollectionsExcludeUnpublishedCulturesAndRetainAllValues()
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services,
+            Field("tags", new IndexValue { Keywords = ["camp", "trail"] }, "en-US"),
+            Field("tags", new IndexValue { Keywords = ["private"] }, "fr-FR"));
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexData("tags", options => options.Collection = true);
+        DataValue? value = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
+            Mock.Of<IPublishedContent>(), ["en-US"], operation);
+
+        var translated = value!.ValueAs<MultilingualCollection>();
+        Assert.Single(translated!.Values!);
+        Assert.DoesNotContain("private", JsonSerializer.Serialize(translated));
+    }
+
+    [Theory]
+    [InlineData("segments")]
+    [InlineData("mixed")]
+    [InlineData("localizedNumber")]
+    [InlineData("multiple")]
+    public async Task AmbiguousPreparedValuesRequireAnExplicitConverter(string scenario)
+    {
+        IndexField field = scenario switch
+        {
+            "segments" => new IndexField("field", new IndexValue { Texts = ["vip"] }, "en-US", "vip"),
+            "multiple" => Field("field", new IndexValue { Keywords = ["one", "two"] }),
+            "mixed" => Field("field", new IndexValue { Texts = ["text"], Integers = [4] }),
+            _ => Field("field", new IndexValue { Integers = [4] }, "en-US")
+        };
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services, field);
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexData("field");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
+                Mock.Of<IPublishedContent>(), ["en-US"], operation));
+    }
+
+    [Fact]
+    public async Task SurroundingFieldsRemainAvailableWithoutAffectingDefaultConversion()
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services,
+            Field("stock", new IndexValue { Integers = [20] }),
+            Field("currency", new IndexValue { Keywords = ["EUR"] }),
+            Field("heading", new IndexValue { Texts = ["A heading"] }, "en-US"));
+        var source = Mock.Of<IPublishedContent>();
+        IndexFieldMappingContext context = await IndexPropertyMapping<Content, DataValue?>.CreateContextAsync(
+            source, "stock", "stock", ["en-US"], operation);
+
+        Assert.Equal(3, context.Fields.Count);
+        IndexField currency = Assert.Single(context.Fields, field => field.FieldName == "currency");
+        Assert.Equal("EUR", Assert.Single(currency.Value.Keywords!));
+        Assert.Equal(20d, IndexFieldConversion.Data(context)!.ValueAs<double>());
+    }
+
+    [Fact]
+    public async Task SnapshotMaterializesLazyValuesBeforeTheFrameworkScopeEnds()
+    {
+        var values = new List<string> { "original" };
+        var prepared = new PreparedIndexFields([Field("field", new IndexValue { Texts = values })]);
+        values.Clear();
+
+        Assert.Equal(new[] { "original" }, Assert.Single(prepared.ForCultures(["en-US"])).Value.Texts);
+    }
+
+    [Fact]
+    public void PreparedMappingsShareDestinationGuardsWithPublishedMappings()
+    {
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.Map(entity => entity.DisplayName, "heading");
+        Assert.Throws<InvalidOperationException>(() => mapping.MapIndexField(entity => entity.DisplayName, "computed"));
+        mapping.MapData("body");
+        Assert.Throws<InvalidOperationException>(() => mapping.MapIndexData("body"));
+        Assert.Throws<ArgumentException>(() => mapping.MapIndexField(entity => entity.Id, "id"));
+        Assert.Throws<InvalidOperationException>(() => MappingTestServices.Create(options =>
+        {
+            options.ConfigureSearch();
+            options.MapContent("article", content => content.MapIndexData("rwUmbracoPrivate"));
+        }));
+    }
+
+    [Fact]
+    public async Task TypedConverterReceivesNativeFieldsScopeOwnerAndTokenAndIsDisposed()
+    {
+        var observed = new List<ProbeConverter>();
+        await using ServiceProvider services = Services();
+        using var cancellation = new CancellationTokenSource();
+        var source = Mock.Of<IPublishedContent>();
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexField(entity => entity.DisplayName, "computed",
+            options => options.UseConverter<ProbeConverter>());
+        var entity = new Content("article");
+        await using (var operation = new MappingOperation(services, cancellation.Token))
+        {
+            operation.ResolveMappingInputAsync = _ => Task.FromResult<object?>(new PreparedIndexFields([]));
+            var converter = operation.Resolve<ProbeConverter>();
+            observed.Add(converter);
+            await Assert.Single(mapping.Definition.Properties).ApplyAsync(entity, source, ["en-US"], operation);
+            Assert.Same(source, converter.Context!.PublishedContent);
+            Assert.Same(services, converter.Context.Services);
+            Assert.Equal(cancellation.Token, converter.Token);
+            Assert.Empty(converter.Context.Fields);
+            Assert.False(converter.Disposed);
+        }
+
+        Assert.True(Assert.Single(observed).Disposed);
+        Assert.Equal("converted", Assert.Single(entity.DisplayName!.Values!).Text);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task ExplicitCollectionKeepsItsStoredTypeAsCardinalityChanges(int count)
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services,
+            Field("numbers", new IndexValue { Integers = Enumerable.Range(1, count) }));
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexData("numbers", options => options.Collection = true);
+
+        DataValue? value = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
+            Mock.Of<IPublishedContent>(), ["en-US"], operation);
+
+        Assert.Equal(count, value!.ValueAs<List<double>>()!.Count);
+    }
+
+    [Fact]
+    public async Task DatesUseAnExplicitRoundTripTextRepresentation()
+    {
+        DateTimeOffset date = DateTimeOffset.Parse("2026-11-28T12:00:00+02:00", CultureInfo.InvariantCulture);
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services,
+            Field("date", new IndexValue { DateTimeOffsets = [date] }));
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexData("date");
+
+        DataValue? value = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
+            Mock.Of<IPublishedContent>(), ["en-US"], operation);
+
+        Assert.Equal(date.ToString("O", CultureInfo.InvariantCulture), value!.ValueAs<string>());
+    }
+
+    [Fact]
+    public async Task RegisteredConverterBelongsToItsScopeRatherThanTheMappingOperation()
+    {
+        await using ServiceProvider services = new ServiceCollection().AddScoped<ProbeConverter>()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexField(entity => entity.DisplayName, "computed",
+            options => options.UseConverter<ProbeConverter>());
+        ProbeConverter converter;
+
+        await using (AsyncServiceScope scope = services.CreateAsyncScope())
+        {
+            converter = scope.ServiceProvider.GetRequiredService<ProbeConverter>();
+            await using (MappingOperation operation = Operation(scope.ServiceProvider))
+            {
+                await Assert.Single(mapping.Definition.Properties).ApplyAsync(
+                    new Content("article"), Mock.Of<IPublishedContent>(), ["en-US"], operation);
+            }
+
+            Assert.False(converter.Disposed);
+        }
+
+        Assert.True(converter.Disposed);
+    }
+
+    [Fact]
+    public async Task CancelledOperationDoesNotResolvePreparedValues()
+    {
+        await using ServiceProvider services = Services();
+        await using var operation = new MappingOperation(services, new CancellationToken(canceled: true));
+        operation.ResolveMappingInputAsync = _ => throw new InvalidOperationException("Must not execute");
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapIndexData("field");
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
+                Mock.Of<IPublishedContent>(), ["en-US"], operation));
+    }
+
+    private static ServiceProvider Services()
+    {
+        var languages = new Mock<ILanguageService>();
+        languages.Setup(value => value.GetDefaultIsoCodeAsync()).ReturnsAsync("en-US");
+        return new ServiceCollection().AddSingleton(languages.Object).BuildServiceProvider();
+    }
+
+    private static MappingOperation Operation(IServiceProvider services, params IndexField[] fields)
+    {
+        return new MappingOperation(services, CancellationToken.None)
+        {
+            ResolveMappingInputAsync = _ => Task.FromResult<object?>(new PreparedIndexFields(fields))
+        };
+    }
+
+    private static IndexField Field(string name, IndexValue value, string? culture = null)
+    {
+        return new IndexField(name, value, culture, Segment: null);
+    }
+
+    private sealed class ProbeConverter : IIndexFieldConverter<Multilingual?>, IAsyncDisposable
+    {
+        public IndexFieldMappingContext? Context { get; private set; }
+        public CancellationToken Token { get; private set; }
+        public bool Disposed { get; private set; }
+
+        public async ValueTask<Multilingual?> ConvertAsync(IndexFieldMappingContext context, CancellationToken token)
+        {
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            Context = context;
+            Token = token;
+            return new Multilingual(new Multilingual.Value("en-US", "converted"));
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+}

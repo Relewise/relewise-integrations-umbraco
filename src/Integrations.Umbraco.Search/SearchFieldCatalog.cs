@@ -66,10 +66,11 @@ internal static class SearchFieldCatalog
 
                 if (data != null || mapping.AutomaticData)
                 {
-                    if (data?.Options.ConverterType != null)
+                    if (data?.Options.ConverterType != null || data?.PreparedConversion != null)
                     {
                         throw new NotSupportedException(
-                            $"Field '{fieldName}' has a custom converter; " +
+                            $"Field '{fieldName}' " +
+                            (data.PreparedConversion != null ? "uses prepared values; " : "has a custom converter; ") +
                             "bind its stored value with provider.MapData<T>().");
                     }
 
