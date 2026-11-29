@@ -82,9 +82,12 @@ Brand behavior. Brand and additional-Category picker properties must be culture 
 invariant. Product category ancestors skip unmapped folders; Variants must be
 direct children of their Product.
 
-Prepared Umbraco Search fields can also supply built-in properties and Data through
-[`FromIndexField()` on `Map` and `MapData`](search.md#map-prepared-indexing-fields). These are explicit
-alternatives to published-property mapping; existing converters and `AutoMap` keep their behavior.
+`AutoMap()` and mappings without `FromIndexField()` read published Umbraco properties
+and use property converters. The Search package's
+[`FromIndexField()` option on `Map` and `MapData`](search.md#map-prepared-indexing-fields)
+selects values prepared by Umbraco Search instead. Entity mappings export values into
+Relewise; [provider query bindings](search.md#direct-field-bindings) describe how Umbraco
+queries address those exported properties and Data values.
 
 ## Conversion and custom mapping
 

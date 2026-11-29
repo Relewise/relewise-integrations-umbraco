@@ -113,7 +113,14 @@ key-building method; package metadata uses the integration's `RelewiseDataKeys`.
 The Search package's `FromIndexField()` selects prepared inputs on ordinary `Map`/`MapData`
 registrations. The Product heading uses a typed prepared-field converter, stock uses the default
 numeric conversion, and `EditorialSearchFields` contributes one summary per language as `Multilingual`
-Data. The editable Product Activities multi-select contains Hiking, Camping and Travel choices;
+Data. [Program.cs](Program.cs) registers this handler through
+`AddNotificationHandler<ContentIndexingNotification, EditorialSearchFields>()` when the
+Relewise connection is configured. It customizes Umbraco's indexing notifications globally,
+so other indexes using those notifications can also receive the summary field. It does
+not start another export or search request; the entity mapping explicitly selects the
+contributed field with `FromIndexField()`.
+
+The editable Product Activities multi-select contains Hiking, Camping and Travel choices;
 its selected values map to a `StringList` that stays a list when only one activity is selected.
 See [DemoProductActivities.cs](Seeding/DemoProductActivities.cs) for the seeded values.
 Defaults follow the seed catalogue's categories. They are added when the property is first

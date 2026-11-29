@@ -129,9 +129,10 @@ export the same change twice. Explicit exports and dashboard rebuild actions use
 the configured indexing flow too. Call `ConfigureSearch` only once across all
 registration callbacks; repeated calls are rejected.
 Umbraco determines which documents and published variations enter the indexing flow.
-The integration's mappings determine how those values become Relewise entities. Existing
-`Map`, `MapData`, `AutoMap` and converters retain their published-property behavior.
-Use the prepared-field mappings below to consume Umbraco Search's contributed or modified fields.
+The integration's entity mappings determine how those values become Relewise entities.
+`AutoMap()` and mappings without `FromIndexField()` read published properties and use
+property converters. Select `FromIndexField()` to consume values prepared or modified
+by Umbraco Search.
 
 Named query providers do not add indexing pipelines or create additional Relewise
 indexes. Every provider uses the Dataset's default Relewise index.
@@ -250,9 +251,20 @@ combines these converters with prepared-field mappings; entity mappers still run
 
 ### Querying the exported Data
 
-Configure `provider.MapData<T>()` with the actual stored key and value type when
-filtering, sorting or faceting prepared Data. The provider cannot infer a contributed field's
-output shape from an Umbraco property editor. To query the invariant numeric `stock` example,
+Entity mappings and provider query bindings serve different purposes:
+
+| Configuration | Purpose |
+| --- | --- |
+| `mapping.MapData("stock", field => field.FromIndexField())` | Export the prepared stock value into the entity's `Data["stock"]`. |
+| `provider.MapData<double>("stock")` | Let Umbraco filters, facets and sorters named `stock` query that existing numeric Data value. |
+
+A provider binding does not export, duplicate or convert data. Its generic type describes
+what is already stored in Relewise. For ordinary published-property mappings, the provider
+can often infer that type from Umbraco's property editor. Prepared fields and custom
+converters can produce different types or collections, or have no corresponding Umbraco
+property, so they require an explicit `provider.MapData<T>()` binding.
+
+To query the invariant numeric `stock` example,
 replace the parameterless `ConfigureSearch()` call above with:
 
 ```csharp
@@ -266,6 +278,23 @@ options.ConfigureSearch(search =>
 ```
 
 These bindings query the exported Relewise fields directly and do not add search requests.
+
+The query field name and stored Data key can differ. For example,
+`provider.MapData<bool>("available", field => field.DataKey = "inStock")` makes an Umbraco
+query for `available` use the Boolean `inStock` value exported by an entity mapper.
+
+### Variants during indexing
+
+The integration exports mapped child Variants within their parent Product. A Variant
+change therefore refreshes the Product and its applicable Variants. If the Product is
+processed before a child's prepared fields arrive, the integration collects those fields
+through Umbraco Search's indexing strategy and notifications, caching them for the current
+batch. This can add Umbraco field-collection work; it does not add Relewise search requests.
+
+A Variant removed by an indexing callback is excluded from the parent export even if its
+CMS node is still published. Published-property Variant mappings read published values;
+`FromIndexField()` Variant mappings use prepared fields. No extra application configuration
+is needed for this handling.
 
 ## Product prices
 
@@ -331,6 +360,7 @@ scalar or array type; supported scalar types are `string`, `bool`, `int`, `long`
 `double` and `decimal`. String/numeric arrays support exact membership and value facets.
 The same methods are available for Content providers using Content properties.
 Provider bindings configure queries only: they neither export nor duplicate values.
+See [export mapping versus query binding](#querying-the-exported-data) for the two uses of `MapData`.
 Bind an existing `Multilingual` Data value as `string`; the request language selects
 its value. This does not rename or reshape legacy AutoMap output.
 Use `IntegerExactFacet` for `int` bindings and `DecimalExactFacet` for other numeric bindings.
