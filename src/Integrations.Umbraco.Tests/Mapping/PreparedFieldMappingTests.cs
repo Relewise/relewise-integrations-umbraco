@@ -24,7 +24,7 @@ public class PreparedFieldMappingTests
     public void PreparedMappingsRequireSearchAtConfigurationTime()
     {
         Assert.Throws<InvalidOperationException>(() => MappingTestServices.Create(options =>
-            options.MapContent("article", mapping => mapping.MapIndexData("computed"))));
+            options.MapContent("article", mapping => mapping.MapData("computed", field => field.FromIndexField()))));
     }
 
     [Fact]
@@ -35,7 +35,7 @@ public class PreparedFieldMappingTests
             Field("heading", new IndexValue { Texts = ["Prepared heading"] }, "en-US"),
             Field("heading", new IndexValue { Texts = ["Forberedt titel"] }, "da-DK"));
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexField(entity => entity.DisplayName, "heading");
+        mapping.Map(entity => entity.DisplayName, "heading", field => field.FromIndexField());
         var source = new Mock<IPublishedContent>(MockBehavior.Strict);
         source.SetupGet(value => value.Key).Returns(Guid.NewGuid());
         var entity = new Content("article");
@@ -54,8 +54,8 @@ public class PreparedFieldMappingTests
         await using MappingOperation operation = Operation(services);
         var source = Mock.Of<IPublishedContent>();
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexData("computed");
-        mapping.MapIndexField(entity => entity.DisplayName, "heading");
+        mapping.MapData("computed", field => field.FromIndexField());
+        mapping.Map(entity => entity.DisplayName, "heading", field => field.FromIndexField());
         var entity = new Content("article");
 
         Assert.Null(await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
@@ -72,7 +72,11 @@ public class PreparedFieldMappingTests
         await using MappingOperation operation =
             Operation(services, Field("stock", new IndexValue { Integers = [20] }));
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexData("stock", options => options.DataKey = "inventory");
+        mapping.MapData("stock", options =>
+        {
+            options.DataKey = "inventory";
+            options.FromIndexField();
+        });
         DataMapping data = Assert.Single(mapping.Definition.DataMappings);
 
         DataValue? value = await data.PreparedConversion!.Invoke(
@@ -90,7 +94,7 @@ public class PreparedFieldMappingTests
             Field("tags", new IndexValue { Keywords = ["camp", "trail"] }, "en-US"),
             Field("tags", new IndexValue { Keywords = ["private"] }, "fr-FR"));
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexData("tags", options => options.Collection = true);
+        mapping.MapData("tags", options => options.FromIndexField().Collection = true);
         DataValue? value = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
             Mock.Of<IPublishedContent>(), ["en-US"], operation);
 
@@ -116,7 +120,7 @@ public class PreparedFieldMappingTests
         await using ServiceProvider services = Services();
         await using MappingOperation operation = Operation(services, field);
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexData("field");
+        mapping.MapData("field", options => options.FromIndexField());
 
         await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
@@ -132,7 +136,7 @@ public class PreparedFieldMappingTests
             Field("currency", new IndexValue { Keywords = ["EUR"] }),
             Field("heading", new IndexValue { Texts = ["A heading"] }, "en-US"));
         var source = Mock.Of<IPublishedContent>();
-        IndexFieldMappingContext context = await IndexPropertyMapping<Content, DataValue?>.CreateContextAsync(
+        var context = await IndexFieldMappingContext.CreateAsync(
             source, "stock", "stock", ["en-US"], operation);
 
         Assert.Equal(3, context.Fields.Count);
@@ -156,14 +160,16 @@ public class PreparedFieldMappingTests
     {
         var mapping = new EntityMappingBuilder<Content>();
         mapping.Map(entity => entity.DisplayName, "heading");
-        Assert.Throws<InvalidOperationException>(() => mapping.MapIndexField(entity => entity.DisplayName, "computed"));
+        Assert.Throws<InvalidOperationException>(() => mapping.Map(
+            entity => entity.DisplayName, "computed", field => field.FromIndexField()));
         mapping.MapData("body");
-        Assert.Throws<InvalidOperationException>(() => mapping.MapIndexData("body"));
-        Assert.Throws<ArgumentException>(() => mapping.MapIndexField(entity => entity.Id, "id"));
+        Assert.Throws<InvalidOperationException>(() => mapping.MapData("body", field => field.FromIndexField()));
+        Assert.Throws<ArgumentException>(() => mapping.Map(entity => entity.Id, "id", field => field.FromIndexField()));
         Assert.Throws<InvalidOperationException>(() => MappingTestServices.Create(options =>
         {
             options.ConfigureSearch();
-            options.MapContent("article", content => content.MapIndexData("rwUmbracoPrivate"));
+            options.MapContent("article", content =>
+                content.MapData("rwUmbracoPrivate", field => field.FromIndexField()));
         }));
     }
 
@@ -175,8 +181,8 @@ public class PreparedFieldMappingTests
         using var cancellation = new CancellationTokenSource();
         var source = Mock.Of<IPublishedContent>();
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexField(entity => entity.DisplayName, "computed",
-            options => options.UseConverter<ProbeConverter>());
+        mapping.Map(entity => entity.DisplayName, "computed",
+            options => options.FromIndexField().UseConverter<ProbeConverter>());
         var entity = new Content("article");
         await using (var operation = new MappingOperation(services, cancellation.Token))
         {
@@ -204,7 +210,7 @@ public class PreparedFieldMappingTests
         await using MappingOperation operation = Operation(services,
             Field("numbers", new IndexValue { Integers = Enumerable.Range(1, count) }));
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexData("numbers", options => options.Collection = true);
+        mapping.MapData("numbers", options => options.FromIndexField().Collection = true);
 
         DataValue? value = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
             Mock.Of<IPublishedContent>(), ["en-US"], operation);
@@ -220,7 +226,7 @@ public class PreparedFieldMappingTests
         await using MappingOperation operation = Operation(services,
             Field("date", new IndexValue { DateTimeOffsets = [date] }));
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexData("date");
+        mapping.MapData("date", field => field.FromIndexField());
 
         DataValue? value = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
             Mock.Of<IPublishedContent>(), ["en-US"], operation);
@@ -234,8 +240,8 @@ public class PreparedFieldMappingTests
         await using ServiceProvider services = new ServiceCollection().AddScoped<ProbeConverter>()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexField(entity => entity.DisplayName, "computed",
-            options => options.UseConverter<ProbeConverter>());
+        mapping.Map(entity => entity.DisplayName, "computed",
+            options => options.FromIndexField().UseConverter<ProbeConverter>());
         ProbeConverter converter;
 
         await using (AsyncServiceScope scope = services.CreateAsyncScope())
@@ -260,11 +266,101 @@ public class PreparedFieldMappingTests
         await using var operation = new MappingOperation(services, new CancellationToken(canceled: true));
         operation.ResolveMappingInputAsync = _ => throw new InvalidOperationException("Must not execute");
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapIndexData("field");
+        mapping.MapData("field", options => options.FromIndexField());
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
                 Mock.Of<IPublishedContent>(), ["en-US"], operation));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BuiltInSourceAndPublishedConverterCannotBeCombined(bool preparedFirst)
+    {
+        var mapping = new EntityMappingBuilder<Content>();
+        Assert.Throws<InvalidOperationException>(() => mapping.Map(entity => entity.DisplayName, "heading", options =>
+        {
+            if (preparedFirst)
+            {
+                options.FromIndexField();
+                options.UseConverter<PublishedConverter>();
+            }
+            else
+            {
+                options.UseConverter<PublishedConverter>();
+                options.FromIndexField();
+            }
+        }));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DataSourceAndPublishedConverterCannotBeCombined(bool preparedFirst)
+    {
+        var mapping = new EntityMappingBuilder<Content>();
+        Assert.Throws<InvalidOperationException>(() => mapping.MapData("stock", options =>
+        {
+            if (preparedFirst)
+            {
+                options.FromIndexField();
+                options.UseConverter<PublishedConverter>();
+            }
+            else
+            {
+                options.UseConverter<PublishedConverter>();
+                options.FromIndexField();
+            }
+        }));
+    }
+
+    [Fact]
+    public void SourceSelectionCannotBeRepeated()
+    {
+        var mapping = new EntityMappingBuilder<Content>();
+        Assert.Throws<InvalidOperationException>(() => mapping.Map(entity => entity.DisplayName, "heading", options =>
+        {
+            options.FromIndexField();
+            options.FromIndexField();
+        }));
+        Assert.Throws<InvalidOperationException>(() => mapping.MapData("stock", options =>
+        {
+            options.FromIndexField();
+            options.FromIndexField();
+        }));
+    }
+
+    [Fact]
+    public async Task PreparedDataConverterSeesDestinationChangesAndSurroundingFields()
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services,
+            Field("stock", new IndexValue { Integers = [20] }),
+            Field("currency", new IndexValue { Keywords = ["EUR"] }));
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapData(sourceName: "stock", options =>
+        {
+            options.FromIndexField().UseConverter<PreparedDataConverter>();
+            options.DataKey = "inventory";
+        });
+        DataMapping data = Assert.Single(mapping.Definition.DataMappings);
+        Assert.Equal(typeof(PreparedDataConverter), data.Options.ConverterType);
+
+        DataValue? value = await data.PreparedConversion!.Invoke(
+            Mock.Of<IPublishedContent>(), ["en-US"], operation);
+
+        Assert.Equal("inventory:stock:2", value!.ValueAs<string>());
+    }
+
+    [Fact]
+    public void CoreDoesNotReferenceUmbracoSearchOrItsPackage()
+    {
+        string?[] references = typeof(EntityMappingBuilder<>).Assembly.GetReferencedAssemblies()
+            .Select(assembly => assembly.Name).ToArray();
+        Assert.DoesNotContain(references, name => name != null &&
+            (name.StartsWith("Umbraco.Cms.Search", StringComparison.Ordinal) ||
+             name == "Relewise.Integrations.Umbraco.Search"));
     }
 
     private static ServiceProvider Services()
@@ -285,6 +381,32 @@ public class PreparedFieldMappingTests
     private static IndexField Field(string name, IndexValue value, string? culture = null)
     {
         return new IndexField(name, value, culture, Segment: null);
+    }
+
+    private sealed class PublishedConverter : IPropertyMappingConverter<Multilingual?>,
+        IAsyncRelewisePropertyValueConverter
+    {
+        public ValueTask<Multilingual?> ConvertAsync(PropertyMappingContext context, CancellationToken token)
+        {
+            throw new InvalidOperationException("Configuration validation must not invoke converters.");
+        }
+
+        public bool CanHandle(RelewisePropertyConverterContext context) => true;
+
+        public ValueTask ConvertAsync(RelewisePropertyConverterContext context, CancellationToken token)
+        {
+            throw new InvalidOperationException("Configuration validation must not invoke converters.");
+        }
+    }
+
+    private sealed class PreparedDataConverter : IIndexFieldConverter<DataValue?>
+    {
+        public ValueTask<DataValue?> ConvertAsync(IndexFieldMappingContext context, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            return ValueTask.FromResult<DataValue?>(
+                new DataValue($"{context.Destination}:{context.SourceFieldName}:{context.Fields.Count}"));
+        }
     }
 
     private sealed class ProbeConverter : IIndexFieldConverter<Multilingual?>, IAsyncDisposable

@@ -7,5 +7,6 @@ namespace Relewise.Integrations.Umbraco.Mapping;
 
 internal sealed record DataMapping(string SourcePropertyAlias, DataMappingOptions Options)
 {
-    public Func<IPublishedContent, string[], MappingOperation, ValueTask<DataValue?>>? PreparedConversion { get; init; }
+    public Func<IPublishedContent, string[], MappingOperation, ValueTask<DataValue?>>? PreparedConversion =>
+        Options.Conversion;
 }

@@ -150,21 +150,36 @@ Prepared field names need not correspond to properties on the document:
 options.MapProduct("product", mapping =>
 {
     mapping.IdFromProperty("sku"); // Canonical identity still comes from the document.
-    mapping.MapIndexField(product => product.DisplayName, "heading"); // Prepared localized text.
-    mapping.MapIndexData("stock"); // Prepared invariant integer becomes numeric Data.
-    mapping.MapIndexData("searchSummary"); // May be contributed by a custom Umbraco content indexer.
+    mapping.Map(product => product.DisplayName, "heading",
+        field => field.FromIndexField().UseConverter<PreparedHeadingConverter>()); // Prepared localized text.
+    mapping.MapData("stock", field => field.FromIndexField()); // Prepared invariant integer becomes numeric Data.
+    mapping.MapData("searchSummary", field =>
+    {
+        field.DataKey = "summary"; // Destination key stays on the ordinary Data options.
+        field.FromIndexField().Collection = true; // Contributed localized text stored as a list.
+    });
     mapping.Map(product => product.ListPrice, "listPrices",
-        property => property.UseConverter<PriceConverter>()); // Existing converter reads the rich property value.
+        property => property.UseConverter<PriceConverter>()); // Reads the rich published property value.
 });
-options.ConfigureSearch(); // Query providers remain optional.
+options.ConfigureSearch(); // Activates Search indexing; query providers remain optional.
 ```
 
-`MapIndexField` accepts an optional `IndexFieldMappingOptions<TValue>` callback;
-`MapIndexData` accepts `IndexDataMappingOptions`, including `DataKey` and `Collection`.
-Data is scalar by default; set `Collection = true` for lists, including single-item lists.
-Multiple values otherwise require a converter. Both methods support
-`UseConverter<TConverter>()`. The converter implements `IIndexFieldConverter<TValue>`
-(`DataValue?` for Data) and returns `ValueTask<TValue>` from `ConvertAsync(context, token)`.
+`Map` and `MapData` read published properties by default. Their `sourceName` argument becomes
+an indexing field name when `FromIndexField()` is selected. This extension and its options
+are supplied by the `Relewise.Integrations.Umbraco.Search` package. Call `ConfigureSearch()` to
+activate Umbraco Search indexing; using prepared-field mappings without it fails during configuration.
+
+`FromIndexField()` returns `IndexFieldMappingOptions<TValue>` for built-in properties or
+`IndexDataMappingOptions` for Data. Data is scalar by default; set `Collection = true` for
+lists, including single-item lists. Multiple values otherwise require a converter.
+The destination `DataKey` remains on `DataMappingOptions` and defaults to `sourceName`.
+
+Both prepared-field option types support `UseConverter<TConverter>()`, constrained to
+`IIndexFieldConverter<TValue>` (`DataValue?` for Data). Published-property converters keep
+their existing interfaces and options; they cannot be combined with `FromIndexField()` on the
+same mapping. The selected source determines which converter contract applies.
+
+A prepared-field converter returns `ValueTask<TValue>` from `ConvertAsync(context, token)`.
 Its context exposes the document's prepared `IndexField` values and `SourceFieldName`, so a
 converter can combine surrounding fields as well as the selected input. It also provides the owning document, published
 cultures, destination, scoped services and cancellation token. Concrete converter registrations use

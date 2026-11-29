@@ -110,6 +110,13 @@ key-building method; package metadata uses the integration's `RelewiseDataKeys`.
 | Legacy compatibility | The guide uses the obsolete Content mapper through the compatibility adapter | [LegacyGuideMapper.cs](Integration/Mapping/LegacyGuideMapper.cs) |
 | Entity replacement | Articles, Products and Variants replace omitted fields on rebuild; localized articles do so on delta updates too. Brand/Category and legacy examples retain partial updates | [DemoConfiguration.cs](Integration/DemoConfiguration.cs), [update policy](../../docs/entity-mapping.md#entity-update-policy) |
 
+The Search package's `FromIndexField()` selects prepared inputs on ordinary `Map`/`MapData`
+registrations. The Product heading uses a typed prepared-field converter, stock uses the default
+numeric conversion, and `EditorialSearchFields` contributes a localized summary through Umbraco's
+indexing notification. Prices still use a published Block List converter, while nested editorial
+blocks retain their existing property converters. `ConfigureSearch()` activates the indexing
+pipeline independently of these source choices.
+
 Edit these published properties in Umbraco to explore the examples. Integration details
 on detail pages show the document type, culture, node ID/key and canonical Relewise IDs;
 Variant pages include both Product and Variant IDs.
@@ -189,5 +196,5 @@ Run `npm run build` in `Client` after frontend changes, or use `npm run watch` w
 editing. The sample intentionally has no frontend test suite; inspect the CMS preview's
 keyboard interactions and responsive layouts in a browser.
 [Storefront regression tests](../../src/Integrations.Umbraco.DemoStorefront.Tests) cover
-mapping, shopping/search rules and Razor encoding within the shared backend test project.
+mapping, shopping/search rules and Razor encoding in the sample test project.
 Run `dotnet test Relewise.Integrations.Umbraco.slnx` from the repository root.

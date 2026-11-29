@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Relewise.Integrations.Umbraco.Mapping;
+using Relewise.Integrations.Umbraco.Search.Indexing;
 using Umbraco.Cms.Core.Models.PublishedContent;
 #if !UMBRACO_SEARCH_ADDON
 using Umbraco.Cms.Core.Search.Indexing;
@@ -74,4 +75,21 @@ public sealed class IndexFieldMappingContext
 
     internal T Resolve<T>() where T : class => _operation.Resolve<T>();
     internal Task<string> DefaultCultureAsync() => _operation.DefaultCultureAsync([.. CulturesToPublish]);
+
+    internal static async ValueTask<IndexFieldMappingContext> CreateAsync(
+        IPublishedContent source,
+        string name,
+        string destination,
+        string[] cultures,
+        MappingOperation operation)
+    {
+        operation.CancellationToken.ThrowIfCancellationRequested();
+        if (operation.ResolveMappingInputAsync == null)
+            throw new InvalidOperationException("Prepared-field mappings require ConfigureSearch().");
+
+        object? input = await operation.ResolveMappingInputAsync(source.Key);
+        operation.CancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyList<IndexField> fields = (input as PreparedIndexFields)?.ForCultures(cultures) ?? [];
+        return new IndexFieldMappingContext(source, name, destination, cultures, fields, operation);
+    }
 }

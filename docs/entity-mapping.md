@@ -83,7 +83,7 @@ invariant. Product category ancestors skip unmapped folders; Variants must be
 direct children of their Product.
 
 Prepared Umbraco Search fields can also supply built-in properties and Data through
-[`MapIndexField` and `MapIndexData`](search.md#map-prepared-indexing-fields). These are explicit
+[`FromIndexField()` on `Map` and `MapData`](search.md#map-prepared-indexing-fields). These are explicit
 alternatives to published-property mapping; existing converters and `AutoMap` keep their behavior.
 
 ## Conversion and custom mapping

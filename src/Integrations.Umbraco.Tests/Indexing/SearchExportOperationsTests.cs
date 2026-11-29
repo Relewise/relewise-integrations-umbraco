@@ -566,8 +566,8 @@ public class SearchExportOperationsTests
             options.MapContent("article", mapping =>
             {
                 mapping.AdministrativeActions = AdministrativeActionPolicy.None();
-                mapping.MapIndexField(entity => entity.DisplayName, "computedHeading");
-                mapping.MapIndexData("computedStock");
+                mapping.Map(entity => entity.DisplayName, "computedHeading", field => field.FromIndexField());
+                mapping.MapData("computedStock", field => field.FromIndexField());
             });
         }, configureServices: services =>
         {

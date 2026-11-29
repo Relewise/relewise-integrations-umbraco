@@ -103,27 +103,27 @@ public class EntityMappingBuilder<TEntity> where TEntity : class
 
     /// <summary>
     /// Map a supported built-in value property, optionally selecting a strongly typed converter.
+    /// Reads a published property by default; package extensions can select another source.
     /// </summary>
     public void Map<TValue>(
         Expression<Func<TEntity, TValue>> destinationProperty,
-        string sourcePropertyAlias,
+        string sourceName,
         Action<PropertyMappingOptions<TValue>>? configure = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePropertyAlias);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
         PropertyInfo property = DestinationProperty(destinationProperty);
 
         var options = new PropertyMappingOptions<TValue>();
 
         configure?.Invoke(options);
 
-        Definition.AddProperty(
-            property.Name,
-            new PropertyMapping<TEntity, TValue>(
-                sourcePropertyAlias,
-                property.Name,
-                Assignment(destinationProperty),
-                options.Converter,
-                options.ConverterType));
+        Action<TEntity, TValue> assign = Assignment(destinationProperty);
+        IPropertyMapping mapping = options.MappingFactory?.Invoke(
+            sourceName, property.Name, (entity, value) => assign((TEntity)entity, value))
+            ?? new PropertyMapping<TEntity, TValue>(
+                sourceName, property.Name, assign, options.Converter, options.ConverterType);
+
+        Definition.AddProperty(property.Name, mapping);
     }
 
     internal static PropertyInfo DestinationProperty<TValue>(Expression<Func<TEntity, TValue>> destinationProperty)
@@ -158,13 +158,14 @@ public class EntityMappingBuilder<TEntity> where TEntity : class
     }
 
     /// <summary>
-    /// Map an Umbraco property to Data, defaulting the destination key to its source alias.
+    /// Map a source to Data, defaulting the destination key to its source name.
+    /// Reads a published property by default; package extensions can select another source.
     /// </summary>
-    public void MapData(string sourcePropertyAlias, Action<DataMappingOptions>? configure = null)
+    public void MapData(string sourceName, Action<DataMappingOptions>? configure = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePropertyAlias);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
 
-        var options = new DataMappingOptions(sourcePropertyAlias);
+        var options = new DataMappingOptions(sourceName);
 
         configure?.Invoke(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.DataKey);
@@ -174,6 +175,6 @@ public class EntityMappingBuilder<TEntity> where TEntity : class
             throw new InvalidOperationException($"Data key '{options.DataKey}' is already mapped.");
         }
 
-        Definition.DataMappings.Add(new DataMapping(sourcePropertyAlias, options));
+        Definition.DataMappings.Add(new DataMapping(sourceName, options));
     }
 }
