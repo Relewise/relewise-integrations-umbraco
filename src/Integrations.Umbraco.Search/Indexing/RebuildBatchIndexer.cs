@@ -19,8 +19,16 @@ namespace Relewise.Integrations.Umbraco.Search.Indexing;
 internal sealed class RebuildBatchIndexer(
     IDocumentNavigationQueryService navigation,
     Func<ExportSourceBatch, CancellationToken, Task> write,
+    bool captureFields,
     CancellationToken token) : IIndexer
 {
+    public RebuildBatchIndexer(
+        IDocumentNavigationQueryService navigation,
+        Func<ExportSourceBatch, CancellationToken, Task> write,
+        CancellationToken token) : this(navigation, write, captureFields: true, token)
+    {
+    }
+
     private const int BatchSize = 100;
     private ExportSourceBatch _batch = new();
     private readonly HashSet<Guid> _removed = [];
@@ -38,7 +46,7 @@ internal sealed class RebuildBatchIndexer(
         token.ThrowIfCancellationRequested();
         _removed.Remove(id);
         _batch.Keys.Add(id);
-        _batch.Documents[id] = IndexingKeyCollector.CreateDocument(variations, protection);
+        _batch.Documents[id] = IndexingKeyCollector.CreateDocument(variations, protection, captureFields ? fields : []);
 
         if (_batch.Documents.Count >= BatchSize)
         {

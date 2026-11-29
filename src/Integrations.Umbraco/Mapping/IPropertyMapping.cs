@@ -2,6 +2,7 @@
 
 using System;
 using System.Threading.Tasks;
+using Umbraco.Cms.Core.Models.PublishedContent;
 
 namespace Relewise.Integrations.Umbraco.Mapping;
 
@@ -10,5 +11,6 @@ internal interface IPropertyMapping
     string SourcePropertyAlias { get; }
     string DestinationProperty { get; }
     Type? ConverterType { get; }
-    ValueTask ApplyAsync(object entity, PropertyMappingContext context);
+    bool UsesPreparedFields => false;
+    ValueTask ApplyAsync(object entity, IPublishedContent source, string[] cultures, MappingOperation operation);
 }

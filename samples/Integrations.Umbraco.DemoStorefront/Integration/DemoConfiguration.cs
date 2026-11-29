@@ -1,10 +1,12 @@
 using Relewise.Client.DataTypes;
 using Relewise.Client.Requests.Search.Settings;
 using Relewise.Integrations.Umbraco.DemoStorefront.Integration.Converters;
+using Relewise.Integrations.Umbraco.DemoStorefront.Integration.Indexing;
 using Relewise.Integrations.Umbraco.DemoStorefront.Integration.Mapping;
 using Relewise.Integrations.Umbraco.DemoStorefront.Site;
 using Relewise.Integrations.Umbraco.Mapping;
 using Relewise.Integrations.Umbraco.Search;
+using Relewise.Integrations.Umbraco.Search.Mapping;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using static Relewise.Integrations.Umbraco.DemoStorefront.DemoConstants;
 using UmbracoConstants = Umbraco.Cms.Core.Constants;
@@ -38,8 +40,9 @@ internal static class DemoConfiguration
             mapping =>
             {
                 mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace(policy => policy.DeltaUpdates = false);
-                mapping.Map(entity => entity.DisplayName, PropertyAliases.Heading);
+                mapping.Map(entity => entity.DisplayName, PropertyAliases.Heading, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.BodyText);
+                mapping.MapData(EditorialSearchFields.SummaryField, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.HeroImage);
                 mapping.MapData(PropertyAliases.ContentRows, data => data.UseConverter<EditorialBlocksConverter>());
                 mapping.MapData(PropertyAliases.PageGrid, data => data.UseConverter<EditorialBlocksConverter>());
@@ -51,8 +54,9 @@ internal static class DemoConfiguration
             mapping =>
             {
                 mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace(); // Full entity in both export flows.
-                mapping.Map(entity => entity.DisplayName, PropertyAliases.Heading);
+                mapping.Map(entity => entity.DisplayName, PropertyAliases.Heading, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.BodyText);
+                mapping.MapData(EditorialSearchFields.SummaryField, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.Score);
                 mapping.MapData(PropertyAliases.ContentRows, data => data.UseConverter<EditorialBlocksConverter>());
                 mapping.MapData(PropertyAliases.PageGrid, data => data.UseConverter<EditorialBlocksConverter>());
@@ -77,7 +81,17 @@ internal static class DemoConfiguration
                 mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace(policy => policy.DeltaUpdates = false);
                 // Commerce contributions use the default partial-update policy and AdministrativeActionPolicy.None().
 
-                mapping.Map(product => product.DisplayName, PropertyAliases.Heading);
+                // Prepared fields include changes made by Umbraco's indexing extensions.
+                mapping.Map(
+                    product => product.DisplayName,
+                    PropertyAliases.Heading,
+                    field =>
+                    {
+                        IndexFieldMappingOptions<Multilingual?> indexField = field.FromIndexField();
+                        indexField.UseConverter<PreparedHeadingConverter>();
+                    });
+
+                // Prices need the structured Block List, so this converter reads the published property.
                 mapping.Map(
                     product => product.ListPrice,
                     PropertyAliases.ListPrice,
@@ -88,14 +102,20 @@ internal static class DemoConfiguration
                     property => property.UseConverter<PriceConverter>());
 
                 mapping.MapData(PropertyAliases.BodyText);
+                mapping.MapData(EditorialSearchFields.SummaryField, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.HeroImage);
 
                 mapping.BrandFrom(PropertyAliases.Brand);
 
                 mapping.AdditionalCategoriesFrom(PropertyAliases.ExtraCategories);
 
-                mapping.MapData(PropertyAliases.Stock);
+                mapping.MapData(PropertyAliases.Stock, field => field.FromIndexField()); // One invariant numeric value.
                 mapping.MapData(PropertyAliases.ProductType); // Editable classification for genuine alternatives.
+                mapping.MapData(PropertyAliases.Activities, field =>
+                {
+                    IndexDataMappingOptions indexField = field.FromIndexField();
+                    indexField.Collection = true; // Retains a list even when only one activity is selected.
+                });
                 mapping.MapData(PropertyAliases.WeightGrams);
                 mapping.MapData(PropertyAliases.Capacity);
                 mapping.MapData(PropertyAliases.SizeGuide);
@@ -111,7 +131,10 @@ internal static class DemoConfiguration
                         variant.UpdatePolicy =
                             EntityUpdatePolicy.ClearAndReplace(policy => policy.DeltaUpdates = false);
 
-                        variant.Map(productVariant => productVariant.DisplayName, PropertyAliases.Heading);
+                        variant.Map(
+                            productVariant => productVariant.DisplayName,
+                            PropertyAliases.Heading,
+                            field => field.FromIndexField());
 
                         variant.MapData(PropertyAliases.BodyText);
                         variant.MapData(PropertyAliases.Color);

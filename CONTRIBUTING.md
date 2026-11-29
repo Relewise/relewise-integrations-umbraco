@@ -60,6 +60,20 @@ Verify installation, delta/full exports, search and tracking against the built p
 Use the maintained [DemoStorefront](samples/Integrations.Umbraco.DemoStorefront/README.md) for UI examples
 and browser checks; do not add a separate frontend test suite.
 
+## Prepared-field mapping internals
+
+Core owns the mapping collection; Search supplies implementations that consume Umbraco
+Search fields through the internal bridge.
+[`DataMapping.PreparedConversion`](src/Integrations.Umbraco/Mapping/DataMapping.cs) is an executable
+callback installed by `FromIndexField()`: during export it obtains prepared inputs and
+returns a `DataValue?` using default or custom conversion. It is neither stored Data nor a
+cached conversion result.
+
+[`SearchFieldCatalog`](src/Integrations.Umbraco.Search/SearchFieldCatalog.cs) checks for this callback
+to reject schema-based type inference for prepared Data. It does not execute the callback while resolving query fields; callers
+must supply the stored type/key through `provider.MapData<T>()`. See the
+[query-binding guide](docs/search.md#querying-the-exported-data).
+
 ## Code style and documentation
 
 C# namespaces must match their folders, and using directives must follow the shared

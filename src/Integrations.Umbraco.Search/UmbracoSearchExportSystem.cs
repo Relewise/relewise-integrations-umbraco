@@ -15,6 +15,7 @@ namespace Relewise.Integrations.Umbraco.Search;
 internal sealed class UmbracoSearchExportSystem : IExportSystem
 {
     private readonly EntityIndexingQueue _queue;
+    private readonly SearchExportOperations _indexing;
     public bool UsesContentNotifications => false;
 
     public UmbracoSearchExportSystem(
@@ -23,6 +24,7 @@ internal sealed class UmbracoSearchExportSystem : IExportSystem
         IHostApplicationLifetime lifetime,
         ILogger<EntityIndexingQueue> logger)
     {
+        _indexing = indexing;
         _queue = new EntityIndexingQueue(indexing, queue, lifetime, logger);
     }
 
@@ -31,6 +33,9 @@ internal sealed class UmbracoSearchExportSystem : IExportSystem
         ContentUpdate.UpdateKind? updateKind,
         long? version,
         CancellationToken token) => _queue.ExportAsync(keys, updateKind, version, token);
+
+    public Task ApplyDocumentsAsync(ExportSourceBatch documents, CancellationToken token) =>
+        _queue.ExecuteAsync(cancellation => _indexing.ApplyDocumentsAsync(documents, cancellation), token);
 
     public Task RebuildAsync(bool permanentlyDelete, CancellationToken token) =>
         _queue.RebuildAsync(permanentlyDelete, token);

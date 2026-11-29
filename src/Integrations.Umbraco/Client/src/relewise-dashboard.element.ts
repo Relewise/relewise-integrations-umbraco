@@ -179,7 +179,7 @@ export class RelewiseDashboardElement extends UmbLitElement {
                     ${mapping.autoMap ? html`<p>AutoMap converts supported published properties into Data fields using automatic converter selection.</p>` : ''}
                     ${mapping.fields.length ? html`<div class="table-scroll"><uui-table aria-label=${`Field mappings for ${mapping.documentTypeAlias}`}>
                         <uui-table-head>
-                            <uui-table-head-cell>Umbraco property alias</uui-table-head-cell>
+                            <uui-table-head-cell>Source</uui-table-head-cell>
                             <uui-table-head-cell>Relewise destination</uui-table-head-cell>
                             <uui-table-head-cell>Conversion</uui-table-head-cell>
                         </uui-table-head>

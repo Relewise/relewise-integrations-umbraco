@@ -2,6 +2,7 @@
 
 using System;
 using System.Threading.Tasks;
+using Umbraco.Cms.Core.Models.PublishedContent;
 
 namespace Relewise.Integrations.Umbraco.Mapping;
 
@@ -18,8 +19,14 @@ internal sealed class PropertyMapping<TEntity, TValue>(
 
     public async ValueTask ApplyAsync(
         object entity,
-        PropertyMappingContext context)
+        IPublishedContent source,
+        string[] cultures,
+        MappingOperation operation)
     {
+        IPublishedProperty property = source.GetProperty(SourcePropertyAlias) ??
+            throw new InvalidOperationException($"Source property '{SourcePropertyAlias}' does not exist.");
+        var context = new PropertyMappingContext(
+            source, source, property, cultures, DestinationProperty, operation);
         if (entity is not TEntity destination)
         {
             throw new InvalidOperationException("The mapped entity type does not match its configured property.");

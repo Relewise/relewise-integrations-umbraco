@@ -103,14 +103,32 @@ public class EntityMappingBuilder<TEntity> where TEntity : class
 
     /// <summary>
     /// Map a supported built-in value property, optionally selecting a strongly typed converter.
+    /// Reads a published property by default; package extensions can select another source.
     /// </summary>
     public void Map<TValue>(
         Expression<Func<TEntity, TValue>> destinationProperty,
-        string sourcePropertyAlias,
+        string sourceName,
         Action<PropertyMappingOptions<TValue>>? configure = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
+        PropertyInfo property = DestinationProperty(destinationProperty);
+
+        var options = new PropertyMappingOptions<TValue>();
+
+        configure?.Invoke(options);
+
+        Action<TEntity, TValue> assign = Assignment(destinationProperty);
+        IPropertyMapping mapping = options.MappingFactory?.Invoke(
+            sourceName, property.Name, (entity, value) => assign((TEntity)entity, value))
+            ?? new PropertyMapping<TEntity, TValue>(
+                sourceName, property.Name, assign, options.Converter, options.ConverterType);
+
+        Definition.AddProperty(property.Name, mapping);
+    }
+
+    internal static PropertyInfo DestinationProperty<TValue>(Expression<Func<TEntity, TValue>> destinationProperty)
+    {
         ArgumentNullException.ThrowIfNull(destinationProperty);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePropertyAlias);
 
         if (destinationProperty.Body is not MemberExpression
             {
@@ -125,35 +143,29 @@ public class EntityMappingBuilder<TEntity> where TEntity : class
                 nameof(destinationProperty));
         }
 
-        var options = new PropertyMappingOptions<TValue>();
+        return property;
+    }
 
-        configure?.Invoke(options);
-
+    internal static Action<TEntity, TValue> Assignment<TValue>(Expression<Func<TEntity, TValue>> destinationProperty)
+    {
         ParameterExpression value = Expression.Parameter(typeof(TValue), "value");
-        Action<TEntity, TValue> assign = Expression.Lambda<Action<TEntity, TValue>>(
+        return Expression.Lambda<Action<TEntity, TValue>>(
                 Expression.Assign(destinationProperty.Body, value),
                 destinationProperty.Parameters[0],
                 value)
             .Compile();
 
-        Definition.AddProperty(
-            property.Name,
-            new PropertyMapping<TEntity, TValue>(
-                sourcePropertyAlias,
-                property.Name,
-                assign,
-                options.Converter,
-                options.ConverterType));
     }
 
     /// <summary>
-    /// Map an Umbraco property to Data, defaulting the destination key to its source alias.
+    /// Map a source to Data, defaulting the destination key to its source name.
+    /// Reads a published property by default; package extensions can select another source.
     /// </summary>
-    public void MapData(string sourcePropertyAlias, Action<DataMappingOptions>? configure = null)
+    public void MapData(string sourceName, Action<DataMappingOptions>? configure = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourcePropertyAlias);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
 
-        var options = new DataMappingOptions(sourcePropertyAlias);
+        var options = new DataMappingOptions(sourceName);
 
         configure?.Invoke(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.DataKey);
@@ -163,6 +175,6 @@ public class EntityMappingBuilder<TEntity> where TEntity : class
             throw new InvalidOperationException($"Data key '{options.DataKey}' is already mapped.");
         }
 
-        Definition.DataMappings.Add(new DataMapping(sourcePropertyAlias, options));
+        Definition.DataMappings.Add(new DataMapping(sourceName, options));
     }
 }

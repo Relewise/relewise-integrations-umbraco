@@ -41,6 +41,7 @@ internal static class DemoSeed
             await DemoVariantDetails.EnsureAsync(services);
             DemoEditorial.Ensure(services);
             await DemoProductTypes.EnsureAsync(services);
+            await DemoProductActivities.EnsureAsync(services);
 
             return;
         }
@@ -68,6 +69,7 @@ internal static class DemoSeed
         await DemoVariantDetails.EnsureAsync(services);
         DemoEditorial.Ensure(services);
         await DemoProductTypes.EnsureAsync(services);
+        await DemoProductActivities.EnsureAsync(services);
     }
 
     private static async Task Prepare(

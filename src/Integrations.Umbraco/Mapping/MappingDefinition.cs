@@ -15,6 +15,8 @@ internal sealed class MappingDefinition(Type entityType)
     public bool Export { get; set; } = true;
     public bool TrackViews { get; set; } = true;
     public bool AutomaticData { get; set; }
+    public bool RequiresPreparedFields => Properties.Any(mapping => mapping.UsesPreparedFields) ||
+                                          DataMappings.Any(mapping => mapping.PreparedConversion != null);
     public IContentTypeMapping? LegacyMapper { get; set; }
     public Func<object, IPublishedContent, string[], MappingOperation, Task>? Mapper { get; set; }
     public Type? MapperType { get; set; }

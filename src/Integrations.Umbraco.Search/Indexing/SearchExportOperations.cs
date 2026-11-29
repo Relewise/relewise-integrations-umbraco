@@ -52,6 +52,11 @@ internal sealed class SearchExportOperations(
         return RunAsync([], rebuild: true, permanentlyDelete: permanentlyDelete, token: token);
     }
 
+    public Task ApplyDocumentsAsync(ExportSourceBatch documents, CancellationToken token)
+    {
+        return RunAsync(documents.Keys, rebuild: false, permanentlyDelete: false, prepared: documents, token: token);
+    }
+
     public Task ApplyChangesAsync(ExportChange[] changes, CancellationToken token)
     {
         return RunAsync([], rebuild: false, permanentlyDelete: false, changes: changes, token: token);
@@ -113,6 +118,7 @@ internal sealed class SearchExportOperations(
         ContentUpdate.UpdateKind? contentUpdateKind = null,
         long? feedVersion = null,
         ExportChange[]? changes = null,
+        ExportSourceBatch? prepared = null,
         CancellationToken token = default)
     {
         if (!configuration.Mappings.HasExports)
@@ -161,7 +167,7 @@ internal sealed class SearchExportOperations(
             }
 
             HashSet<Guid> requested = [.. keys];
-            ExportSourceBatch collected = await exportSource.CollectAsync(
+            ExportSourceBatch collected = prepared ?? await exportSource.CollectAsync(
                 changes ??
                 [
                     .. requested.Select(key => new ExportChange(key, ExportChangeImpact.Refresh, Published: true))
@@ -219,6 +225,9 @@ internal sealed class SearchExportOperations(
                 }
             }
 
+            // A native deletion may exclude a Variant whose CMS document is still published.
+            operation.ExcludedSources.UnionWith(collected.Keys.Except(collected.Documents.Keys));
+            PrepareMappingInputs(operation, exportSource, collected.Documents, token);
             MappedExportBatch mappedBatch = await EntityExportMapping.MapAsync(
                 configuration,
                 context.UmbracoContext,
@@ -288,8 +297,9 @@ internal sealed class SearchExportOperations(
     {
         var mappedCount = 0;
 
-        async Task WriteAsync(ExportSourceBatch batch, CancellationToken token)
+        async Task WriteAsync(ExportSourceBatch batch)
         {
+            PrepareMappingInputs(operation, source, batch.Documents, token);
             MappedExportBatch mapped = await EntityExportMapping.MapAsync(
                 configuration,
                 context,
@@ -308,7 +318,7 @@ internal sealed class SearchExportOperations(
             mappedCount += mapped.Entities.Length;
         }
 
-        Guid[] removed = await source.RebuildAsync(WriteAsync, token);
+        Guid[] removed = await source.RebuildAsync((batch, _) => WriteAsync(batch), token);
         token.ThrowIfCancellationRequested();
 
         // Reconcile only after every batch succeeds. A later callback can withdraw an earlier written document.
@@ -325,6 +335,32 @@ internal sealed class SearchExportOperations(
             EntityExportRequests.Reconcile(configuration, [([], permanentlyDelete)], version),
             token);
         return mappedCount;
+    }
+
+    private static void PrepareMappingInputs(
+        MappingOperation operation,
+        UmbracoSearchExportSource source,
+        IReadOnlyDictionary<Guid, ExportSourceDocument> documents,
+        CancellationToken token)
+    {
+        var requested = new Dictionary<Guid, object?>();
+        operation.ResolveMappingInputAsync = async key =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (documents.TryGetValue(key, out ExportSourceDocument? document))
+                return document.MappingInput;
+
+            if (requested.TryGetValue(key, out object? cached))
+                return cached;
+
+            // A Product aggregates Variants before their own callbacks necessarily arrive. Collect only
+            // explicitly mapped prepared inputs through the same framework strategy and notifications.
+            ExportSourceBatch collected = await source.CollectAsync(
+                [new ExportChange(key, ExportChangeImpact.Refresh, Published: true)], token);
+            object? input = collected.Documents.GetValueOrDefault(key)?.MappingInput;
+            requested.Add(key, input);
+            return input;
+        };
     }
 
     private long NextVersion()

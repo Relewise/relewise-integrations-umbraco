@@ -71,7 +71,7 @@ internal sealed class SearchComposer : IComposer
             clock: provider.GetService<TimeProvider>()));
 
         services.TryAddTransient(provider => new MappedEntityIndexer(
-            provider.GetRequiredService<IExportSystem>(),
+            provider.GetRequiredService<UmbracoSearchExportSystem>(),
             provider.GetRequiredService<IndexMetadataService>()));
         services.TryAddTransient(provider => new MappedEntityChangeStrategy(
             provider.GetRequiredService<IExportSystem>()));

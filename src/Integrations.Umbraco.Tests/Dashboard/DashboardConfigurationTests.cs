@@ -8,11 +8,34 @@ using Relewise.Integrations.Umbraco.Controllers;
 using Relewise.Integrations.Umbraco.Controllers.Messages;
 using Relewise.Integrations.Umbraco.Mapping;
 using Relewise.Integrations.Umbraco.Search;
+using Relewise.Integrations.Umbraco.Search.Mapping;
 
 namespace Relewise.Integrations.Umbraco.Tests.Dashboard;
 
 public class DashboardConfigurationTests
 {
+    [Fact]
+    public void SnapshotIdentifiesPreparedFieldsWithoutDecoratingTheirSourceNames()
+    {
+        using ServiceProvider services = Services(options =>
+        {
+            options.ConfigureSearch();
+            options.MapContent("article", mapping =>
+            {
+                mapping.Map(entity => entity.DisplayName, "computedHeading", field => field.FromIndexField());
+                mapping.MapData("computedStock", field => field.FromIndexField());
+            });
+        });
+        ConfigurationViewModel snapshot = Snapshot(
+            services.GetRequiredService<RelewiseUmbracoConfiguration>(), [], middlewareEnabled: false);
+        DashboardMappingViewModel mapping = Assert.Single(snapshot.Mappings);
+
+        Assert.Equal(
+            new[] { "computedHeading", "computedStock" },
+            mapping.Fields.Select(field => field.SourcePropertyAlias));
+        Assert.All(mapping.Fields, field => Assert.Equal("Umbraco Search: Default", field.Conversion));
+    }
+
     [Fact]
     public void SnapshotDescribesCanonicalIdsVariantsPoliciesAndRestrictedSearchWithoutExecutingCallbacks()
     {

@@ -14,7 +14,7 @@ using Umbraco.Cms.Search.Core.Services;
 
 namespace Relewise.Integrations.Umbraco.Search.Indexing;
 
-internal sealed class MappedEntityIndexer(IExportSystem indexing, IndexMetadataService metadata) : IIndexer
+internal sealed class MappedEntityIndexer(UmbracoSearchExportSystem indexing, IndexMetadataService metadata) : IIndexer
 {
     public Task AddOrUpdateAsync(
         string indexAlias,
@@ -24,12 +24,17 @@ internal sealed class MappedEntityIndexer(IExportSystem indexing, IndexMetadataS
         IEnumerable<IndexField> fields,
         ContentProtection? protection)
     {
-        return indexing.ExportAsync([id], updateKind: null, version: null, token: default);
+        var batch = new ExportSourceBatch();
+        batch.Keys.Add(id);
+        batch.Documents[id] = IndexingKeyCollector.CreateDocument(variations, protection, fields);
+        return indexing.ApplyDocumentsAsync(batch, token: default);
     }
 
     public Task DeleteAsync(string indexAlias, IEnumerable<Guid> ids)
     {
-        return indexing.ExportAsync(ids, updateKind: null, version: null, token: default);
+        var batch = new ExportSourceBatch();
+        batch.Keys.UnionWith(ids);
+        return indexing.ApplyDocumentsAsync(batch, token: default);
     }
 
     // Rebuild reconciliation belongs to the strategy, not a destructive reset of the remote Dataset.

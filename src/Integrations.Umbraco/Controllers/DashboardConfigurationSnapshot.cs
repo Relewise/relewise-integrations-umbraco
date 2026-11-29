@@ -59,7 +59,9 @@ internal static class DashboardConfigurationSnapshot
                 {
                     SourcePropertyAlias = property.SourcePropertyAlias,
                     Destination = property.DestinationProperty,
-                    Conversion = property.ConverterType?.Name ?? "Default"
+                    Conversion = property.UsesPreparedFields
+                        ? $"Umbraco Search: {property.ConverterType?.Name ?? "Default"}"
+                        : property.ConverterType?.Name ?? "Default"
                 })
         ];
 
@@ -68,7 +70,9 @@ internal static class DashboardConfigurationSnapshot
             {
                 SourcePropertyAlias = data.SourcePropertyAlias,
                 Destination = $"Data[\"{data.Options.DataKey}\"]",
-                Conversion = data.Options.ConverterType?.Name ?? "Automatic selection"
+                Conversion = data.PreparedConversion != null
+                    ? $"Umbraco Search: {data.Options.ConverterType?.Name ?? "Default"}"
+                    : data.Options.ConverterType?.Name ?? "Automatic selection"
             }));
 
         MappingDefinition? parent =
