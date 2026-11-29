@@ -212,6 +212,86 @@ public class UmbracoSearchExportSourceTests
         Assert.Empty(batch.Keys);
         Assert.Empty(batch.Documents);
     }
+
+    [Fact]
+    public async Task FrameworkReturningAfterCancellationDoesNotFlushTheFinalBatch()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var collected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var strategy = new Mock<IPublishedContentChangeStrategy>();
+        strategy.Setup(value => value.RebuildAsync(It.IsAny<ContentIndexInfo>(), It.IsAny<CancellationToken>()))
+            .Returns(async (ContentIndexInfo index, CancellationToken token) =>
+            {
+                await index.Indexer.AddOrUpdateAsync(
+                    index.IndexAlias,
+                    Guid.NewGuid(),
+                    UmbracoObjectTypes.Document,
+                    [new Variation("en-US", null)],
+                    [],
+                    protection: null);
+                token.ThrowIfCancellationRequested();
+                collected.SetResult();
+                await release.Task;
+            });
+        var source = new UmbracoSearchExportSource(strategy.Object, Mock.Of<IDocumentNavigationQueryService>());
+        var writes = 0;
+
+        Task<Guid[]> rebuild = source.RebuildAsync((_, token) =>
+        {
+            writes++;
+            token.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        }, cancellation.Token);
+        await collected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+        release.SetResult();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rebuild);
+
+        Assert.Equal(0, writes);
+        strategy.VerifyAll();
+    }
+
+    [Fact]
+    public async Task FailedBatchDeliveryStopsRebuildBeforeLaterDocumentsAreCollected()
+    {
+        var collected = 0;
+        var strategy = new Mock<IPublishedContentChangeStrategy>();
+        strategy.Setup(value => value.RebuildAsync(It.IsAny<ContentIndexInfo>(), It.IsAny<CancellationToken>()))
+            .Returns(async (ContentIndexInfo index, CancellationToken token) =>
+            {
+                for (var i = 0; i < 101; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    collected++;
+                    await index.Indexer.AddOrUpdateAsync(
+                        index.IndexAlias,
+                        Guid.NewGuid(),
+                        UmbracoObjectTypes.Document,
+                        [new Variation("en-US", null)],
+                        [],
+                        protection: null);
+                }
+            });
+        var source = new UmbracoSearchExportSource(strategy.Object, Mock.Of<IDocumentNavigationQueryService>());
+        var failure = new InvalidOperationException("Delivery failed");
+        var writes = 0;
+
+        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            source.RebuildAsync((_, token) =>
+            {
+                writes++;
+                token.ThrowIfCancellationRequested();
+                return Task.FromException(failure);
+            }, CancellationToken.None));
+
+        Assert.Same(failure, actual);
+        Assert.Equal(100, collected);
+        Assert.Equal(1, writes);
+        strategy.VerifyAll();
+    }
+
     private static async Task<ExportSourceBatch> CollectRebuildAsync(
         UmbracoSearchExportSource source,
         CancellationToken token)
