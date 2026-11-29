@@ -49,6 +49,7 @@ internal static class DemoConstants
         public const string WeightGrams = "weightGrams";
         public const string SizeGuide = "sizeGuide";
         public const string ProductType = "productType";
+        public const string Activities = "activities";
         public const string ExtraCategories = "extraCategories";
         public const string Brand = "brand";
         public const string Currency = "currency";

@@ -168,15 +168,23 @@ options.MapProduct("product", mapping =>
     mapping.MapData("searchSummary", field =>
     {
         field.DataKey = "summary"; // The exported Data key differs from the prepared source name.
-        field.FromIndexField().Collection = true; // Localized text stored as a list in each language.
+        field.FromIndexField(); // One localized summary becomes Multilingual Data.
+    });
+    mapping.MapData("activities", field =>
+    {
+        IndexDataMappingOptions indexField = field.FromIndexField();
+        indexField.Collection = true; // Selected activities become a StringList, even with one selection.
     });
     mapping.MapData("bodyText"); // This field still uses the published property and its normal converters.
 });
 ```
 
-The example assumes that the indexing pipeline supplies `heading`, `stock` and `searchSummary`.
+The example assumes that the indexing pipeline supplies `heading`, `stock`, `searchSummary`
+and multi-valued `activities`.
 See the DemoStorefront's [indexing notification handler](../samples/Integrations.Umbraco.DemoStorefront/Integration/Indexing/EditorialSearchFields.cs)
-for a contributed summary. `FromIndexField()` and its options are supplied exclusively by
+for a contributed summary. The sample's editable Product Activities multi-select demonstrates
+collection mapping with actual values such as Hiking, Camping and Travel.
+`FromIndexField()` and its options are supplied exclusively by
 `Relewise.Integrations.Umbraco.Search`. Using them without `ConfigureSearch()` fails during
 configuration. Installing the package alone does not activate indexing. Call `ConfigureSearch()`
 once; if already configured, add mappings to the existing registration rather than calling it again.
@@ -195,10 +203,15 @@ after `FromIndexField()`:
 
 ```csharp
 mapping.Map(product => product.DisplayName, "heading",
-    field => field.FromIndexField().UseConverter<PreparedHeadingConverter>());
+    field =>
+    {
+        IndexFieldMappingOptions<Multilingual?> indexField = field.FromIndexField();
+        indexField.UseConverter<PreparedHeadingConverter>();
+    });
 ```
 
-Here `PreparedHeadingConverter` is a custom class implementing
+The converter example also needs `using Relewise.Client.DataTypes;` for `Multilingual`.
+`PreparedHeadingConverter` is a custom class implementing
 `IIndexFieldConverter<Multilingual?>`. The [DemoStorefront implementation](../samples/Integrations.Umbraco.DemoStorefront/Integration/Converters/PreparedHeadingConverter.cs)
 combines prepared text fragments into one DisplayName per published culture.
 `TValue` is inferred from the SDK destination property; a converter returning a different type

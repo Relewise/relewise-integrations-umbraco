@@ -101,7 +101,7 @@ key-building method; package metadata uses the integration's `RelewiseDataKeys`.
 | Example | What it demonstrates | Source |
 | --- | --- | --- |
 | Products and Variants | SKU-based canonical IDs, built-in properties, child Variants, Brand and additional Category references | [DemoConfiguration.cs](Integration/DemoConfiguration.cs) |
-| Prepared Search fields | Native heading/stock values and a contributed summary, alongside existing property converters | [EditorialSearchFields.cs](Integration/Indexing/EditorialSearchFields.cs), [PreparedHeadingConverter.cs](Integration/Converters/PreparedHeadingConverter.cs) |
+| Prepared Search fields | Native heading/stock values, one summary per language and multi-select Activities exported as a StringList | [EditorialSearchFields.cs](Integration/Indexing/EditorialSearchFields.cs), [PreparedHeadingConverter.cs](Integration/Converters/PreparedHeadingConverter.cs) |
 | Multi-currency prices | An asynchronous typed converter reads native Umbraco Block List currency/amount entries | [PriceConverter.cs](Integration/Converters/PriceConverter.cs) |
 | Product enrichment | An entity mapper runs last and writes native Boolean availability and per-currency sale flags | [DemoProductMapper.cs](Integration/Mapping/DemoProductMapper.cs) |
 | Localized editorial content | Culture-aware conversion of rich text, nested Block Lists and Block Grid areas; hidden blocks are excluded | [EditorialBlocksConverter.cs](Integration/Converters/EditorialBlocksConverter.cs), [EditorialBlockText.cs](Integration/Converters/EditorialBlockText.cs) |
@@ -112,10 +112,13 @@ key-building method; package metadata uses the integration's `RelewiseDataKeys`.
 
 The Search package's `FromIndexField()` selects prepared inputs on ordinary `Map`/`MapData`
 registrations. The Product heading uses a typed prepared-field converter, stock uses the default
-numeric conversion, and `EditorialSearchFields` contributes a localized summary through Umbraco's
-indexing notification. Prices still use a published Block List converter, while nested editorial
-blocks retain their existing property converters. `ConfigureSearch()` activates the indexing
-pipeline independently of these source choices.
+numeric conversion, and `EditorialSearchFields` contributes one summary per language as `Multilingual`
+Data. The editable Product Activities multi-select contains Hiking, Camping and Travel choices;
+its selected values map to a `StringList` that stays a list when only one activity is selected.
+See [DemoProductActivities.cs](Seeding/DemoProductActivities.cs) for the seeded values.
+Prices still use a published Block List converter, while nested editorial blocks retain
+their existing property converters. `ConfigureSearch()` activates the indexing pipeline
+independently of these source choices.
 
 Edit these published properties in Umbraco to explore the examples. Integration details
 on detail pages show the document type, culture, node ID/key and canonical Relewise IDs;

@@ -95,7 +95,11 @@ public class PreparedFieldMappingTests
             Field("tags", new IndexValue { Keywords = ["camp", "trail"] }, "en-US"),
             Field("tags", new IndexValue { Keywords = ["private"] }, "fr-FR"));
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapData("tags", options => options.FromIndexField().Collection = true);
+        mapping.MapData("tags", options =>
+        {
+            IndexDataMappingOptions indexField = options.FromIndexField();
+            indexField.Collection = true;
+        });
         DataValue? value = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
             Mock.Of<IPublishedContent>(), ["en-US"], operation);
 
@@ -183,7 +187,11 @@ public class PreparedFieldMappingTests
         var source = Mock.Of<IPublishedContent>();
         var mapping = new EntityMappingBuilder<Content>();
         mapping.Map(entity => entity.DisplayName, "computed",
-            options => options.FromIndexField().UseConverter<ProbeConverter>());
+            options =>
+            {
+                IndexFieldMappingOptions<Multilingual?> indexField = options.FromIndexField();
+                indexField.UseConverter<ProbeConverter>();
+            });
         var entity = new Content("article");
         await using (var operation = new MappingOperation(services, cancellation.Token))
         {
@@ -211,7 +219,11 @@ public class PreparedFieldMappingTests
         await using MappingOperation operation = Operation(services,
             Field("numbers", new IndexValue { Integers = Enumerable.Range(1, count) }));
         var mapping = new EntityMappingBuilder<Content>();
-        mapping.MapData("numbers", options => options.FromIndexField().Collection = true);
+        mapping.MapData("numbers", options =>
+        {
+            IndexDataMappingOptions indexField = options.FromIndexField();
+            indexField.Collection = true;
+        });
 
         DataValue? value = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!.Invoke(
             Mock.Of<IPublishedContent>(), ["en-US"], operation);
@@ -242,7 +254,11 @@ public class PreparedFieldMappingTests
             .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
         var mapping = new EntityMappingBuilder<Content>();
         mapping.Map(entity => entity.DisplayName, "computed",
-            options => options.FromIndexField().UseConverter<ProbeConverter>());
+            options =>
+            {
+                IndexFieldMappingOptions<Multilingual?> indexField = options.FromIndexField();
+                indexField.UseConverter<ProbeConverter>();
+            });
         ProbeConverter converter;
 
         await using (AsyncServiceScope scope = services.CreateAsyncScope())
@@ -342,7 +358,8 @@ public class PreparedFieldMappingTests
         var mapping = new EntityMappingBuilder<Content>();
         mapping.MapData(sourceName: "stock", options =>
         {
-            options.FromIndexField().UseConverter<PreparedDataConverter>();
+            IndexDataMappingOptions indexField = options.FromIndexField();
+            indexField.UseConverter<PreparedDataConverter>();
             options.DataKey = "inventory";
         });
         DataMapping data = Assert.Single(mapping.Definition.DataMappings);
@@ -388,13 +405,17 @@ public class PreparedFieldMappingTests
             mapping.MapData("computed", options =>
             {
                 options.DataKey = "summary";
-                options.FromIndexField().UseConverter<FailingConverter<DataValue?>>();
+                IndexDataMappingOptions indexField = options.FromIndexField();
+                indexField.UseConverter<FailingConverter<DataValue?>>();
             });
         }
         else
         {
             mapping.Map(entity => entity.DisplayName, "computed", options =>
-                options.FromIndexField().UseConverter<FailingConverter<Multilingual?>>());
+            {
+                IndexFieldMappingOptions<Multilingual?> indexField = options.FromIndexField();
+                indexField.UseConverter<FailingConverter<Multilingual?>>();
+            });
         }
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
@@ -429,12 +450,18 @@ public class PreparedFieldMappingTests
         if (data)
         {
             mapping.MapData("computed", options =>
-                options.FromIndexField().UseConverter<CancellingConverter<DataValue?>>());
+            {
+                IndexDataMappingOptions indexField = options.FromIndexField();
+                indexField.UseConverter<CancellingConverter<DataValue?>>();
+            });
         }
         else
         {
             mapping.Map(entity => entity.DisplayName, "computed", options =>
-                options.FromIndexField().UseConverter<CancellingConverter<Multilingual?>>());
+            {
+                IndexFieldMappingOptions<Multilingual?> indexField = options.FromIndexField();
+                indexField.UseConverter<CancellingConverter<Multilingual?>>();
+            });
         }
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
@@ -451,6 +478,45 @@ public class PreparedFieldMappingTests
                     new Content("article"), source, ["en-US"], operation);
             }
         });
+    }
+
+    [Fact]
+    public async Task LocalizedScalarDataKeepsOneTextPerLanguage()
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services,
+            Field("summary", new IndexValue { Texts = ["Trail summary"] }, "en-US"),
+            Field("summary", new IndexValue { Texts = ["Dansk resume"] }, "da-DK"));
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapData("summary", options => options.FromIndexField());
+
+        DataValue? result = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!(
+            Mock.Of<IPublishedContent>(), ["en-US", "da-DK"], operation);
+
+        var translated = result!.ValueAs<Multilingual>();
+        Assert.Equal(new[] { "Trail summary", "Dansk resume" }, translated!.Values!.Select(value => value.Text));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task SelectedActivitiesKeepAStringListEvenWithOneValue(int count)
+    {
+        string[] selected = [.. new[] { "Hiking", "Camping" }.Take(count)];
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services,
+            Field("activities", new IndexValue { Keywords = selected }));
+        var mapping = new EntityMappingBuilder<Content>();
+        mapping.MapData("activities", options =>
+        {
+            IndexDataMappingOptions indexField = options.FromIndexField();
+            indexField.Collection = true;
+        });
+
+        DataValue? result = await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!(
+            Mock.Of<IPublishedContent>(), ["en-US", "da-DK"], operation);
+
+        Assert.Equal(selected, result!.ValueAs<List<string>>());
     }
 
     private static ServiceProvider Services()

@@ -42,7 +42,7 @@ internal static class DemoConfiguration
                 mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace(policy => policy.DeltaUpdates = false);
                 mapping.Map(entity => entity.DisplayName, PropertyAliases.Heading, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.BodyText);
-                mapping.MapData(EditorialSearchFields.SummaryField, field => field.FromIndexField().Collection = true);
+                mapping.MapData(EditorialSearchFields.SummaryField, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.HeroImage);
                 mapping.MapData(PropertyAliases.ContentRows, data => data.UseConverter<EditorialBlocksConverter>());
                 mapping.MapData(PropertyAliases.PageGrid, data => data.UseConverter<EditorialBlocksConverter>());
@@ -56,7 +56,7 @@ internal static class DemoConfiguration
                 mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace(); // Full entity in both export flows.
                 mapping.Map(entity => entity.DisplayName, PropertyAliases.Heading, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.BodyText);
-                mapping.MapData(EditorialSearchFields.SummaryField, field => field.FromIndexField().Collection = true);
+                mapping.MapData(EditorialSearchFields.SummaryField, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.Score);
                 mapping.MapData(PropertyAliases.ContentRows, data => data.UseConverter<EditorialBlocksConverter>());
                 mapping.MapData(PropertyAliases.PageGrid, data => data.UseConverter<EditorialBlocksConverter>());
@@ -85,7 +85,11 @@ internal static class DemoConfiguration
                 mapping.Map(
                     product => product.DisplayName,
                     PropertyAliases.Heading,
-                    field => field.FromIndexField().UseConverter<PreparedHeadingConverter>());
+                    field =>
+                    {
+                        IndexFieldMappingOptions<Multilingual?> indexField = field.FromIndexField();
+                        indexField.UseConverter<PreparedHeadingConverter>();
+                    });
 
                 // Prices need the structured Block List, so this converter reads the published property.
                 mapping.Map(
@@ -98,7 +102,7 @@ internal static class DemoConfiguration
                     property => property.UseConverter<PriceConverter>());
 
                 mapping.MapData(PropertyAliases.BodyText);
-                mapping.MapData(EditorialSearchFields.SummaryField, field => field.FromIndexField().Collection = true);
+                mapping.MapData(EditorialSearchFields.SummaryField, field => field.FromIndexField());
                 mapping.MapData(PropertyAliases.HeroImage);
 
                 mapping.BrandFrom(PropertyAliases.Brand);
@@ -107,6 +111,11 @@ internal static class DemoConfiguration
 
                 mapping.MapData(PropertyAliases.Stock, field => field.FromIndexField()); // One invariant numeric value.
                 mapping.MapData(PropertyAliases.ProductType); // Editable classification for genuine alternatives.
+                mapping.MapData(PropertyAliases.Activities, field =>
+                {
+                    IndexDataMappingOptions indexField = field.FromIndexField();
+                    indexField.Collection = true; // Retains a list even when only one activity is selected.
+                });
                 mapping.MapData(PropertyAliases.WeightGrams);
                 mapping.MapData(PropertyAliases.Capacity);
                 mapping.MapData(PropertyAliases.SizeGuide);
