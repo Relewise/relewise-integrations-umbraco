@@ -12,9 +12,20 @@ using Relewise.Client.Requests.Search;
 using Relewise.Client.Requests.Search.Settings;
 using Relewise.Client.Responses.Search;
 using Relewise.Integrations.Umbraco.Search;
+#if !UMBRACO_SEARCH_ADDON
 using Umbraco.Cms.Core.Search.Querying;
 using Umbraco.Cms.Core.Search.Querying.Faceting;
-using UmbracoConstants = Umbraco.Cms.Core.Constants;
+#endif
+#if UMBRACO_SEARCH_ADDON
+using Umbraco.Cms.Search.Core.Models.Searching;
+using Umbraco.Cms.Search.Core.Models.Searching.Faceting;
+#endif
+#if !UMBRACO_SEARCH_ADDON
+using SearchConstants = Umbraco.Cms.Core.Constants.Search;
+#endif
+#if UMBRACO_SEARCH_ADDON
+using SearchConstants = Umbraco.Cms.Search.Core.Constants;
+#endif
 
 namespace Relewise.Integrations.Umbraco.Tests.Search;
 
@@ -81,12 +92,18 @@ public class MappedEntitySearchTests
             if (product)
             {
                 options.MapProduct("product");
-                options.SearchProviders.AddProduct("profile");
+                options.ConfigureSearch(search =>
+                {
+                    search.AddProductProvider("profile");
+                });
             }
             else
             {
                 options.MapContent("article");
-                options.SearchProviders.AddContent("profile", provider => provider.DocumentTypeAliases = ["ARTICLE"]);
+                options.ConfigureSearch(search =>
+                {
+                    search.AddContentProvider("profile", provider => provider.DocumentTypeAliases = ["ARTICLE"]);
+                });
             }
         });
         services.AddSingleton<RelewiseUmbracoConfiguration>();
@@ -118,13 +135,18 @@ public class MappedEntitySearchTests
     }
 
     [Theory]
-    [InlineData(false, null)]
-    [InlineData(true, null)]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
+    [InlineData(false, null, null)]
+    [InlineData(false, null, "Configured location")]
+    [InlineData(true, null, null)]
+    [InlineData(true, null, "Configured location")]
+    [InlineData(true, true, null)]
+    [InlineData(true, true, "Configured location")]
+    [InlineData(true, false, null)]
+    [InlineData(true, false, "Configured location")]
     public async Task RequestCustomizationRetainsIdentityMembershipAndPaging(
         bool product,
-        bool? requirePublishedPage)
+        bool? requirePublishedPage,
+        string? displayedAtLocation)
     {
         var sent = new ConcurrentBag<PaginatedSearchRequest>();
         var searcher = new Mock<Relewise.Client.Search.ISearcher>();
@@ -200,30 +222,38 @@ public class MappedEntitySearchTests
             if (product)
             {
                 options.MapProduct("product");
-                options.SearchProviders.AddProduct(
-                    "catalogue",
-                    provider =>
-                    {
-                        if (requirePublishedPage.HasValue)
+                options.ConfigureSearch(search =>
+                {
+                    search.AddProductProvider(
+                        "catalogue",
+                        provider =>
                         {
-                            provider.RequirePublishedPage = requirePublishedPage.Value;
-                        }
+                            if (requirePublishedPage.HasValue)
+                            {
+                                provider.RequirePublishedPage = requirePublishedPage.Value;
+                            }
 
-                        provider.MapData<int>("number");
-                        provider.ConfigureRequest((request, _) => Customize(request));
-                    });
+                            provider.DisplayedAtLocation = displayedAtLocation;
+                            provider.MapData<int>("number");
+                            provider.ConfigureRequest((request, _) => Customize(request));
+                        });
+                });
             }
             else
             {
                 options.MapContent("article");
-                options.SearchProviders.AddContent(
-                    "articles",
-                    provider =>
-                    {
-                        provider.MapData<int>("number");
-                        provider.ConfigureRequest((request, _) => Customize(request));
-                    });
-                options.SearchProviders.DefaultPublishedContentProviderAlias = "articles";
+                options.ConfigureSearch(search =>
+                {
+                    search.AddContentProvider(
+                        "articles",
+                        provider =>
+                        {
+                            provider.DisplayedAtLocation = displayedAtLocation;
+                            provider.MapData<int>("number");
+                            provider.ConfigureRequest((request, _) => Customize(request));
+                        });
+                    search.DefaultPublishedContentProviderAlias = "articles";
+                });
             }
         });
         services.AddSingleton<RelewiseUmbracoConfiguration>();
@@ -238,7 +268,7 @@ public class MappedEntitySearchTests
         accessor.HttpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
 
         User expected = await scope.ServiceProvider.GetRequiredService<IRelewiseUserLocator>().GetUserAsync();
-        string alias = product ? "catalogue" : UmbracoConstants.Search.IndexAliases.PublishedContent;
+        string alias = product ? "catalogue" : SearchConstants.IndexAliases.PublishedContent;
 
         try
         {
@@ -304,7 +334,7 @@ public class MappedEntitySearchTests
         Assert.All(
             sent,
             request => Assert.Equal(
-                product ? "Umbraco search: catalogue" : "Umbraco search: articles",
+                displayedAtLocation ?? (product ? "Umbraco search: catalogue" : "Umbraco search: articles"),
                 request.DisplayedAtLocation));
     }
 
@@ -355,9 +385,9 @@ public class MappedEntitySearchTests
                 });
 
         using var cancellation = new CancellationTokenSource();
-        CancellationToken cancellationToken = cancellation.Token;
+        CancellationToken token = cancellation.Token;
 
-        sdk.Setup(client => client.PredictAsync(It.IsAny<SearchTermPredictionRequest>(), cancellationToken))
+        sdk.Setup(client => client.PredictAsync(It.IsAny<SearchTermPredictionRequest>(), token))
             .Callback<SearchTermPredictionRequest, CancellationToken>((request, _) => prediction = request)
             .ReturnsAsync(
                 new SearchTermPredictionResponse
@@ -388,38 +418,44 @@ public class MappedEntitySearchTests
             if (product)
             {
                 options.MapProduct("product");
-                options.SearchProviders.AddProduct(
-                    "profile",
-                    provider => provider.ConfigureRequest((
-                        request,
-                        _) =>
-                    {
-                        request.Currency = new Currency("DKK");
-                        request.Filters!.Add(
-                            new ProductDataFilter(
-                                "offer",
-                                new Client.Requests.Conditions.EqualsCondition(true)));
-                        request.PostFilters = new FilterCollection(
-                            new ProductDataFilter(
-                                "stock",
-                                new Client.Requests.Conditions.EqualsCondition(true)));
-                    }));
+                options.ConfigureSearch(search =>
+                {
+                    search.AddProductProvider(
+                        "profile",
+                        provider => provider.ConfigureRequest((
+                            request,
+                            _) =>
+                        {
+                            request.Currency = new Currency("DKK");
+                            request.Filters!.Add(
+                                new ProductDataFilter(
+                                    "offer",
+                                    new Client.Requests.Conditions.EqualsCondition(true)));
+                            request.PostFilters = new FilterCollection(
+                                new ProductDataFilter(
+                                    "stock",
+                                    new Client.Requests.Conditions.EqualsCondition(true)));
+                        }));
+                });
             }
             else
             {
                 options.MapContent("article");
-                options.SearchProviders.AddContent(
-                    "profile",
-                    provider => provider.ConfigureRequest((
-                        request,
-                        _) =>
-                    {
-                        request.Currency = new Currency("DKK");
-                        request.Filters!.Add(
-                            new ContentDataFilter(
-                                "offer",
-                                new Client.Requests.Conditions.EqualsCondition(true)));
-                    }));
+                options.ConfigureSearch(search =>
+                {
+                    search.AddContentProvider(
+                        "profile",
+                        provider => provider.ConfigureRequest((
+                            request,
+                            _) =>
+                        {
+                            request.Currency = new Currency("DKK");
+                            request.Filters!.Add(
+                                new ContentDataFilter(
+                                    "offer",
+                                    new Client.Requests.Conditions.EqualsCondition(true)));
+                        }));
+                });
             }
         });
         services.AddSingleton<RelewiseUmbracoConfiguration>();
@@ -432,7 +468,7 @@ public class MappedEntitySearchTests
         var accessor = root.GetRequiredService<IHttpContextAccessor>();
 
         accessor.HttpContext = new DefaultHttpContext
-        { RequestServices = scope.ServiceProvider, RequestAborted = cancellationToken };
+        { RequestServices = scope.ServiceProvider, RequestAborted = token };
 
         var principal = Guid.NewGuid();
         SearchResult result = await root.GetRequiredService<MappedEntitySearcher>()
@@ -479,7 +515,7 @@ public class MappedEntitySearchTests
         }
 
         sdk.Verify(
-            client => client.PredictAsync(It.IsAny<SearchTermPredictionRequest>(), cancellationToken),
+            client => client.PredictAsync(It.IsAny<SearchTermPredictionRequest>(), token),
             Times.Once);
     }
 

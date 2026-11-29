@@ -1,6 +1,6 @@
 # Mapping block editors
 
-[Documentation home](README.md) · [Custom mappers](custom-content-mapping.md) · [Runnable examples](../samples/Relewise.DemoStorefront/README.md#mapping-and-converter-examples)
+[Documentation home](README.md) · [Custom mappers](custom-content-mapping.md) · [Runnable examples](../samples/Integrations.Umbraco.DemoStorefront/README.md#mapping-and-converter-examples)
 
 A page builder stores an editorial composition: text, links, images, nested blocks, layout, and settings. Search normally needs a deliberate subset of that composition. Export the content a reader should find, with a stable field structure, instead of serializing the editor's storage model.
 
@@ -27,7 +27,6 @@ The current `AddRelewise` registration includes converters for:
 | `Umbraco.Integer` | Integer |
 | `Umbraco.Decimal` | Number |
 | `Umbraco.Tags` | String list |
-| `Umbraco.NestedContent` | Convert element properties, then collect string representations |
 | `Umbraco.BlockList` | Convert block content properties, then collect string representations |
 
 Source: [default registrations](../src/Integrations.Umbraco/UmbracoBuilderExtensions.cs).
@@ -38,7 +37,7 @@ The repository also includes public `TextAreaPropertyValueConverter`, `MediaPick
 using Relewise.Integrations.Umbraco;
 using Relewise.Integrations.Umbraco.PropertyValueConverters;
 
-builder.Services.AddValueConverter<TextAreaPropertyValueConverter>();
+builder.Services.AddAsyncValueConverter<TextAreaPropertyValueConverter>();
 ```
 
 The default rich-text converter supports the `Umbraco.RichText` editor alias used by Tiptap and the legacy `Umbraco.TinyMCE` alias. It exports the published `IHtmlEncodedString` as HTML under the property alias, respecting the property's culture. Embedded-block rendering is delegated to Umbraco's published-value converter; the integration does not traverse raw rich-text JSON or extract plain text. The demo's field-specific block extractor reads its chosen rich-text fields directly; it does not call this global rich-text converter.
@@ -59,7 +58,7 @@ This is useful for simple supported values, but it is not a general recursive pl
 
 Source: [Block List converter](../src/Integrations.Umbraco/PropertyValueConverters/BlockListPropertyValueConverter.cs).
 
-For editorial control, use a content mapper and read the Block List's published value. The [demo extractor](../samples/Relewise.DemoStorefront/Integration/Converters/EditorialBlockText.cs) explicitly handles both `BlockListModel` and `BlockListItem`, visits selected child fields, and recursively visits selected nested block properties.
+For editorial control, use a content mapper and read the Block List's published value. The [demo extractor](../samples/Integrations.Umbraco.DemoStorefront/Integration/Converters/EditorialBlockText.cs) explicitly handles both `BlockListModel` and `BlockListItem`, visits selected child fields, and recursively visits selected nested block properties.
 
 ## Block Grid and areas
 
@@ -160,4 +159,4 @@ For an English page with:
 
 This is a simplified representation of the entity and its fields, not a literal Relewise API request or the complete demo export. The actual update uses typed `DataValue` objects and includes integration metadata. Multi-language pages use a multilingual value for `searchText`.
 
-Next: [run and adapt the demo's mapping examples](../samples/Relewise.DemoStorefront/README.md#mapping-and-converter-examples), then [validate the export](validation-and-troubleshooting.md).
+Next: [run and adapt the demo's mapping examples](../samples/Integrations.Umbraco.DemoStorefront/README.md#mapping-and-converter-examples), then [validate the export](validation-and-troubleshooting.md).

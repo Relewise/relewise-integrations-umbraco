@@ -5,10 +5,10 @@
 This guide documents the existing Content mapper/converter API, retained for
 compatibility. `IContentTypeMapping`, `IRelewisePropertyValueConverter` and the instance-based
 `UseMapper(...)` overload are obsolete and produce warnings.
-Legacy converters register through obsolete `AddLegacyValueConverter<T>()`;
-`AddValueConverter<T>()` now requires `IAsyncRelewisePropertyValueConverter`.
+Legacy converters register through obsolete `AddValueConverter<T>()`;
+`AddAsyncValueConverter<T>()` now requires `IAsyncRelewisePropertyValueConverter`.
 For new code, start with [entity mapping](entity-mapping.md) and
-the [demo storefront](../samples/Relewise.DemoStorefront/README.md#mapping-and-converter-examples).
+the [demo storefront](../samples/Integrations.Umbraco.DemoStorefront/README.md#mapping-and-converter-examples).
 
 A content mapper decides which values from one published Umbraco page become Relewise content data. Use it when your export needs editorial rules: extracting text from blocks, combining properties, excluding configuration, or producing a field such as `searchText`.
 
@@ -29,7 +29,7 @@ A content mapper decides which values from one published Umbraco page become Rel
 | --- | --- | --- |
 | Export supported properties without special rules | `contentType.AutoMap()` | A registered document type |
 | Decide what a page contributes, combine fields, or apply site-specific block rules | `contentType.UseMapper(...)` with `IContentTypeMapping` | A registered document type; one mapper can serve several types |
-| Teach automatic mapping about a new property editor | `IRelewisePropertyValueConverter` and `services.AddLegacyValueConverter<T>()` | Every matching property processed by the converter service |
+| Teach automatic mapping about a new property editor | `IRelewisePropertyValueConverter` and `services.AddValueConverter<T>()` | Every matching property processed by the converter service |
 
 A **document type alias** selects a page mapping. A **property alias** identifies a
 field such as `contentRows`; a **property editor alias** identifies its editor.
@@ -59,14 +59,14 @@ The integration supplies a `ContentMappingContext` with:
 | --- | --- |
 | `PublishedContent` | Published values for the page being exported. Work from these instead of raw editor storage JSON. |
 | `ContentUpdate` | The update already initialized with content ID, display name, category paths, and the requested update kind. |
-| `CulturesToPublish` | Cultures selected for this export. In the shared indexing pipeline, invariant pages use all configured site languages. |
+| `CulturesToPublish` | Cultures selected for this export. Invariant pages use all configured site languages. |
 | `GetService(...)` / `GetRequiredService<T>()` | Access to registered services. The context implements `IServiceProvider`. |
 
-**Modify and return `context.ContentUpdate` for the simplest migration path.** The shared indexing pipeline also honors a replacement `ContentUpdate` returned by a legacy mapper, including its update kind and Content ID. Changing that ID inside a mapper does not change the ID resolver used by references and automatic tracking. Move custom identity rules to `IdFromProperty(...)` when migrating to the new API.
+**Modify and return `context.ContentUpdate` for the simplest migration path.** The integration also honors a replacement `ContentUpdate` returned by a legacy mapper, including its update kind and Content ID. Changing that ID inside a mapper does not change the ID resolver used by references and automatic tracking. Move custom identity rules to `IdFromProperty(...)` when migrating to the new API.
 
 The integration owns `UmbracoVersionId`, `contentTypeAlias`, `url`, `createdAt` and
 keys beginning with `rwUmbraco`. Source identity, publication and search metadata are
-maintained by the shared indexing pipeline. With the default synchronization policy,
+maintained by the integration during export. With the default synchronization policy,
 `url` and `createdAt` are supplied again after legacy mapping, even if the mapper
 replaces the Content or its Data dictionary.
 
@@ -140,7 +140,7 @@ builder.Services.AddSingleton<SummaryMapper>();
 })
 ```
 
-The second snippet shows two insertion points, not a standalone `Program.cs`. Keep your existing Relewise client configuration, backoffice, website, and application startup. New implementations can use the scoped `IEntityMapper<Content>` API shown in the [demo's mapping examples](../samples/Relewise.DemoStorefront/README.md#mapping-and-converter-examples).
+The second snippet shows two insertion points, not a standalone `Program.cs`. Keep your existing Relewise client configuration, backoffice, website, and application startup. New implementations can use the scoped `IEntityMapper<Content>` API shown in the [demo's mapping examples](../samples/Integrations.Umbraco.DemoStorefront/README.md#mapping-and-converter-examples).
 
 Mapper instances are retained by the integration configuration. Treat them as shared services: keep per-page state in local variables, avoid capturing scoped services, and make dependencies safe to share. Do not store the current page or culture in an instance field. If extraction requires I/O, make it asynchronous and pass the cancellation token through.
 
@@ -162,7 +162,7 @@ var data = (await converter.ConvertAsync(ordinaryProperties, context.CulturesToP
 
 This property-only overload preserves the selected fields but has no owning-page or
 source-element context. Converters that need that context should use the contextual
-`ConvertAsync(publishedContent, sourceElement, cultures, services, cancellationToken)`
+`ConvertAsync(publishedContent, sourceElement, cultures, services, token)`
 overload, which converts all properties of the supplied source element, or the new
 explicit field mappings.
 
@@ -212,7 +212,7 @@ public sealed class PlainTextPropertyConverter : IRelewisePropertyValueConverter
 Register it before the service provider is built:
 
 ```csharp
-builder.Services.AddLegacyValueConverter<PlainTextPropertyConverter>();
+builder.Services.AddValueConverter<PlainTextPropertyConverter>();
 ```
 
 This makes it available to automatic mapping and to custom mappers that call `IRelewisePropertyConverter`.
@@ -242,4 +242,4 @@ Choose a stable, intentional schema before writing a recursive walker:
 
 A mapper does not configure search weights, filters, or which fields your search setup searches. Verify those separately in your Relewise setup. Exporting a field and making it influence search are separate steps.
 
-Next: [map Block List and Block Grid](block-editors.md), or open the [demo's mapping examples](../samples/Relewise.DemoStorefront/README.md#mapping-and-converter-examples).
+Next: [map Block List and Block Grid](block-editors.md), or open the [demo's mapping examples](../samples/Integrations.Umbraco.DemoStorefront/README.md#mapping-and-converter-examples).

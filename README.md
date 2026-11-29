@@ -10,7 +10,7 @@ entity and visitor identifiers throughout your integration.
 - Map Umbraco Document Types to Content, Products, Variants, Brands and Categories.
 - Use automatic property conversion or customize fields with converters and entity mappers, including multilingual and block-based content.
 - Track views automatically for mapped entities, with your site's visitor identity.
-- Use Relewise through Umbraco's search abstraction, or consume the exported data directly with a Relewise SDK from your application or a separate frontend.
+- Add the optional Search package to use Relewise through Umbraco's search abstraction, or consume exported data directly with a Relewise SDK.
 
 ## Installation
 
@@ -25,6 +25,16 @@ Or use the NuGet Package Manager Console:
 ```powershell
 Install-Package Relewise.Integrations.Umbraco
 ```
+
+For Umbraco Search indexing and query providers, also install the Search package:
+
+```sh
+dotnet add package Relewise.Integrations.Umbraco.Search
+```
+
+The integration package provides entity mapping, publication exports, view tracking and the
+dashboard. The Search package uses the same mappings and replaces notification-based
+exports when `ConfigureSearch()` is called. Installing it alone does not change indexing.
 
 If you are starting a new site, create it using the
 [Umbraco templates](https://docs.umbraco.com/umbraco-cms/get-started/installation#install-the-template).
@@ -92,8 +102,13 @@ To use Relewise through Umbraco's search abstraction, add a provider inside the
 `.AddRelewise(...)` callback:
 
 ```csharp
-options.SearchProviders.AddContent("site");
-options.SearchProviders.DefaultPublishedContentProviderAlias = "site";
+using Relewise.Integrations.Umbraco.Search;
+
+options.ConfigureSearch(search =>
+{
+    search.AddContentProvider("site");
+    search.DefaultPublishedContentProviderAlias = "site";
+});
 ```
 
 You can register Content and Product search providers with different request settings.
@@ -160,14 +175,14 @@ converters, multilingual search and behavioral tracking. The sample's Vue shoppi
 includes reactive filters, market-specific Offers, Similar Products, Popular Products
 and Categories, Recently Viewed recommendations, an asynchronous cart and a demo checkout.
 
-Set **Relewise.DemoStorefront** as the startup project and press **F5**. It runs with
+Set **Integrations.Umbraco.DemoStorefront** as the startup project and press **F5**. It runs with
 a seeded CMS content preview out of the box. Browse the published pages and inspect
 the sample code for search, facets, predictions, recommendations, export and tracking.
 To use the connected shopping features, follow the
-[Relewise connection setup](samples/Relewise.DemoStorefront/README.md#connect-to-relewise)
+[Relewise connection setup](samples/Integrations.Umbraco.DemoStorefront/README.md#connect-to-relewise)
 with a dedicated test Dataset.
 
-Follow the [DemoStorefront setup guide](samples/Relewise.DemoStorefront/README.md)
+Follow the [DemoStorefront setup guide](samples/Integrations.Umbraco.DemoStorefront/README.md)
 for prerequisites, installation, connecting Relewise and exploring the examples.
 
 ### Guides
@@ -176,20 +191,23 @@ For implementation details, start with the [documentation overview](docs/README.
 or go directly to:
 
 - [Entity mapping](docs/entity-mapping.md): fields, IDs, Products, Variants, Brands, Categories and converters.
-- [Block List, Block Grid and nested content](docs/block-editors.md): text extraction, visibility and cultures.
+- [Block List, Block Grid and nested blocks](docs/block-editors.md): text extraction, visibility and cultures.
 - [Umbraco search](docs/search.md): providers, queries, filtering, facets and access control.
 - [Validation and troubleshooting](docs/validation-and-troubleshooting.md): checking exports and diagnosing missing or stale data.
 - [Legacy Content mapping](docs/custom-content-mapping.md): existing `IContentTypeMapping` and converter implementations.
 
 ## Compatibility and migration
 
-`Relewise.Integrations.Umbraco` 19.x requires **Umbraco 19 and .NET 11**. For earlier
-Umbraco versions, use a compatible integration release and its matching documentation.
+Choose the integration major matching your Umbraco major: **17.x**, **18.x** or **19.x**.
+Versions 17 and 18 use .NET 10; version 19 uses .NET 11. They share the mapping,
+export, tracking and dashboard capabilities described here. Install the matching major
+of the optional Search package for Umbraco Search indexing and query providers.
+DemoStorefront uses Umbraco 19.
 Review [the migration guide](docs/migration.md) before upgrading an existing site.
 
 Existing `AddContentType(...)`, `TrackContentViews()` and `IContentTypeMapping` remain
-supported. Synchronous converters must register through obsolete
-`AddLegacyValueConverter<T>()`; `AddValueConverter<T>()` now requires the async interface.
+supported. Existing synchronous converter registrations using `AddValueConverter<T>()`
+continue to work; use `AddAsyncValueConverter<T>()` for new asynchronous implementations.
 The legacy mapper/converter
 contracts are obsolete with migration guidance; use the entity mapping and asynchronous
 converter APIs for new code. Obsolete APIs produce compiler warnings; projects that
@@ -209,12 +227,7 @@ Contact [Relewise](https://www.relewise.com) to learn more or get access to the 
 Pull requests are welcome. Fork the repository and open a PR with your changes,
 or report a problem in the [issue tracker](https://github.com/Relewise/relewise-integrations-umbraco/issues).
 
-C# namespaces must match their folders, and using directives must follow the shared
-[EditorConfig](.editorconfig) ordering. CI verifies both. Before submitting, run:
-
-```shell
-dotnet format Relewise.Integrations.Umbraco.slnx --verify-no-changes --diagnostics IDE0005 IDE0065 IDE0130 --severity info
-```
+See [Contributing](CONTRIBUTING.md) for repository build profiles, test commands and code-style checks.
 
 ## License
 

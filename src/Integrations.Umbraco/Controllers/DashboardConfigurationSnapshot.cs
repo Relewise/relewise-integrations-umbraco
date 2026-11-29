@@ -4,45 +4,35 @@ using System.Linq;
 using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.Controllers.Messages;
 using Relewise.Integrations.Umbraco.Mapping;
-using Relewise.Integrations.Umbraco.Search;
 
 namespace Relewise.Integrations.Umbraco.Controllers;
 
 internal static class DashboardConfigurationSnapshot
 {
-    internal static ConfigurationViewModel Create(
+    public static ConfigurationViewModel Create(
         RelewiseUmbracoConfiguration configuration,
         List<NamedOptionsViewObject> clients,
-        bool middlewareEnabled)
+        bool middlewareEnabled,
+        IEnumerable<IDashboardConfigurationContributor>? contributors = null)
     {
-        return new ConfigurationViewModel(
+        var snapshot = new ConfigurationViewModel(
             configuration.TrackedContentTypes,
             configuration.ExportedContentTypes,
             clients,
             middlewareEnabled)
         {
-            Mappings = configuration.Mappings.Values.OrderBy(mapping => MappingOrder(mapping.EntityType))
+            Mappings = configuration.Mappings.OrderBy(mapping => MappingOrder(mapping.EntityType))
                 .ThenBy(mapping => mapping.EntityType == typeof(ProductVariant) ? 1 : 0)
                 .ThenBy(mapping => mapping.DocumentTypeAlias, StringComparer.OrdinalIgnoreCase)
                 .Select(mapping => Describe(mapping, configuration))
-                .ToArray(),
-            DefaultPublishedContentProviderAlias = configuration.SearchProviders.Providers.Keys.FirstOrDefault(alias =>
-                string.Equals(
-                    alias,
-                    configuration.SearchProviders.DefaultPublishedContentProviderAlias,
-                    StringComparison.OrdinalIgnoreCase)),
-            SearchProviders = configuration.SearchProviders.Providers
-                .OrderBy(pair => string.Equals(
-                    pair.Key,
-                    configuration.SearchProviders.DefaultPublishedContentProviderAlias,
-                    StringComparison.OrdinalIgnoreCase)
-                    ? 0
-                    : 1)
-                .ThenBy(pair => pair.Value.EntityType == typeof(Content) ? 0 : 1)
-                .ThenBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
-                .Select(pair => DescribeProvider(pair.Key, pair.Value, configuration))
                 .ToArray()
         };
+        foreach (IDashboardConfigurationContributor contributor in contributors ?? [])
+        {
+            contributor.Apply(configuration, snapshot);
+        }
+
+        return snapshot;
     }
 
     private static int MappingOrder(Type entityType)
@@ -58,52 +48,6 @@ internal static class DashboardConfigurationSnapshot
         };
     }
 
-    private static DashboardSearchProviderViewModel DescribeProvider(
-        string alias,
-        SearchProviderDefinition provider,
-        RelewiseUmbracoConfiguration configuration)
-    {
-        string[] restrictions = provider.ContentOptions?.DocumentTypeAliases ?? [];
-        string? configuredLocation = provider.Options switch
-        {
-            ContentSearchProviderOptions content => content.DisplayedAtLocation,
-            ProductSearchProviderOptions productLocation => productLocation.DisplayedAtLocation,
-            _ => null
-        };
-
-        return new DashboardSearchProviderViewModel
-        {
-            Alias = alias,
-            EntityType = provider.EntityType.Name,
-            DocumentTypeAliases = restrictions,
-            ResolvedDocumentTypeAliases = configuration.Mappings.Values
-                .Where(mapping => mapping.Export && mapping.EntityType == provider.EntityType
-                                                 && (restrictions.Length == 0 ||
-                                                     restrictions.Contains(
-                                                         mapping.DocumentTypeAlias,
-                                                         StringComparer.OrdinalIgnoreCase)))
-                .Select(mapping => mapping.DocumentTypeAlias)
-                .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
-                .ToArray(),
-            DisplayedAtLocation = provider.Location(alias),
-            UsesFallbackLocation = string.IsNullOrWhiteSpace(configuredLocation),
-            RequirePublishedPage = provider.Options is not ProductSearchProviderOptions product ||
-                                   product.RequirePublishedPage,
-            CustomRequest = provider.Options switch
-            {
-                ContentSearchProviderOptions content => content.Configure != null,
-                ProductSearchProviderOptions productOptions => productOptions.Configure != null,
-                _ => false
-            },
-            IgnoreSegments = provider.Options switch
-            {
-                ContentSearchProviderOptions content => content.UnsupportedSegmentBehavior.IgnoreSegment,
-                ProductSearchProviderOptions productOptions => productOptions.UnsupportedSegmentBehavior.IgnoreSegment,
-                _ => false
-            }
-        };
-    }
-
     private static DashboardMappingViewModel Describe(
         MappingDefinition mapping,
         RelewiseUmbracoConfiguration configuration)
@@ -115,7 +59,9 @@ internal static class DashboardConfigurationSnapshot
                 {
                     SourcePropertyAlias = property.SourcePropertyAlias,
                     Destination = property.DestinationProperty,
-                    Conversion = property.ConverterType?.Name ?? "Default"
+                    Conversion = property.UsesPreparedFields
+                        ? $"Umbraco Search: {property.ConverterType?.Name ?? "Default"}"
+                        : property.ConverterType?.Name ?? "Default"
                 })
         ];
 
@@ -124,11 +70,13 @@ internal static class DashboardConfigurationSnapshot
             {
                 SourcePropertyAlias = data.SourcePropertyAlias,
                 Destination = $"Data[\"{data.Options.DataKey}\"]",
-                Conversion = data.Options.ConverterType?.Name ?? "Automatic selection"
+                Conversion = data.PreparedConversion != null
+                    ? $"Umbraco Search: {data.Options.ConverterType?.Name ?? "Default"}"
+                    : data.Options.ConverterType?.Name ?? "Automatic selection"
             }));
 
         MappingDefinition? parent =
-            configuration.Mappings.Values.FirstOrDefault(parent => ReferenceEquals(parent.Variant, mapping));
+            configuration.Mappings.FirstOrDefault(parent => ReferenceEquals(parent.Variant, mapping));
         var relationships = new List<string>();
 
         if (mapping.AdministrativeActions.Enabled && (mapping.EntityType == typeof(Content) ||
@@ -175,8 +123,8 @@ internal static class DashboardConfigurationSnapshot
             TrackViews = mapping.TrackViews,
             SynchronizeLifecycle = mapping.AdministrativeActions.Enabled &&
                                    (parent?.AdministrativeActions.Enabled ?? true),
-            ClearOnDeltaUpdates = mapping.UpdatePolicy.Clears(false),
-            ClearOnFullRebuilds = mapping.UpdatePolicy.Clears(true),
+            ClearOnDeltaUpdates = mapping.UpdatePolicy.Clears(fullRebuild: false),
+            ClearOnFullRebuilds = mapping.UpdatePolicy.Clears(fullRebuild: true),
             AutoMap = mapping.AutomaticData,
             CustomMapper = mapping.Mapper != null || mapping.LegacyMapper != null,
             CustomMapperTypeName = (mapping.MapperType ?? mapping.LegacyMapper?.GetType())?.Name,

@@ -4,20 +4,38 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Relewise.Client.DataTypes;
 using Umbraco.Cms.Core.Services;
 
 namespace Relewise.Integrations.Umbraco.Mapping;
 
 internal sealed class MappingOperation(
     IServiceProvider services,
-    CancellationToken cancellationToken) : IAsyncDisposable
+    CancellationToken token) : IAsyncDisposable
 {
     private readonly Dictionary<Type, object> _instances = new();
-    internal IServiceProvider Services { get; } = services;
-    internal CancellationToken CancellationToken { get; } = cancellationToken;
-    internal bool FullRebuild { get; init; }
+    private readonly Dictionary<string, Guid> _claims = new(StringComparer.Ordinal);
+    public IServiceProvider Services { get; } = services;
+    public CancellationToken CancellationToken { get; } = token;
+    public bool FullRebuild { get; init; }
+    public HashSet<Guid> ExcludedSources { get; } = [];
+    public Func<Guid, Task<object?>>? ResolveMappingInputAsync { get; set; }
 
-    internal object Resolve(Type type)
+    public void ClaimIdentity(Type entityType, string id, Guid nodeKey)
+    {
+        string claim = entityType.Name + ":" +
+                       (entityType == typeof(Brand) ? id.ToLowerInvariant() : id);
+        if (_claims.TryGetValue(claim, out Guid node) && node != nodeKey)
+        {
+            throw new InvalidOperationException(
+                $"Multiple documents export the same {entityType.Name} ID '{id}'.");
+        }
+
+        // Retain identities across streamed batches without retaining mapped entities or tracking payloads.
+        _claims[claim] = nodeKey;
+    }
+
+    public object Resolve(Type type)
     {
         // DI owns registered services; this operation disposes only instances it creates itself.
         object? registered = Services.GetService(type);
@@ -38,14 +56,14 @@ internal sealed class MappingOperation(
         return instance;
     }
 
-    internal T Resolve<T>() where T : class
+    public T Resolve<T>() where T : class
     {
         return (T)Resolve(typeof(T));
     }
 
     private Task<string>? _defaultCulture;
 
-    internal async Task<string> DefaultCultureAsync(string[] publishedCultures)
+    public async Task<string> DefaultCultureAsync(string[] publishedCultures)
     {
         string culture = await (_defaultCulture ??= Services
             .GetRequiredService<ILanguageService>()

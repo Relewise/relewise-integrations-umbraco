@@ -4,17 +4,38 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Relewise.Client.Extensions;
 using Relewise.Client.Extensions.DependencyInjection;
-using Relewise.DemoStorefront.Integration.Converters;
-using Relewise.DemoStorefront.Integration.Mapping;
 using Relewise.Integrations.Umbraco.Controllers;
 using Relewise.Integrations.Umbraco.Controllers.Messages;
 using Relewise.Integrations.Umbraco.Mapping;
 using Relewise.Integrations.Umbraco.Search;
+using Relewise.Integrations.Umbraco.Search.Mapping;
 
 namespace Relewise.Integrations.Umbraco.Tests.Dashboard;
 
 public class DashboardConfigurationTests
 {
+    [Fact]
+    public void SnapshotIdentifiesPreparedFieldsWithoutDecoratingTheirSourceNames()
+    {
+        using ServiceProvider services = Services(options =>
+        {
+            options.ConfigureSearch();
+            options.MapContent("article", mapping =>
+            {
+                mapping.Map(entity => entity.DisplayName, "computedHeading", field => field.FromIndexField());
+                mapping.MapData("computedStock", field => field.FromIndexField());
+            });
+        });
+        ConfigurationViewModel snapshot = Snapshot(
+            services.GetRequiredService<RelewiseUmbracoConfiguration>(), [], middlewareEnabled: false);
+        DashboardMappingViewModel mapping = Assert.Single(snapshot.Mappings);
+
+        Assert.Equal(
+            new[] { "computedHeading", "computedStock" },
+            mapping.Fields.Select(field => field.SourcePropertyAlias));
+        Assert.All(mapping.Fields, field => Assert.Equal("Umbraco Search: Default", field.Conversion));
+    }
+
     [Fact]
     public void SnapshotDescribesCanonicalIdsVariantsPoliciesAndRestrictedSearchWithoutExecutingCallbacks()
     {
@@ -27,7 +48,7 @@ public class DashboardConfigurationTests
                 {
                     mapping.Map(entity => entity.DisplayName, "heading");
                     mapping.MapData("body", data => data.DataKey = "searchText");
-                    mapping.UseMapper<EditorialMapper>();
+                    mapping.UseMapper<DashboardContentMapper>();
                 });
             options.MapProduct(
                 "product",
@@ -37,24 +58,27 @@ public class DashboardConfigurationTests
                     mapping.Map(
                         entity => entity.ListPrice,
                         "prices",
-                        property => property.UseConverter<PriceConverter>());
+                        property => property.UseConverter<DashboardPriceConverter>());
                     mapping.AdministrativeActions = AdministrativeActionPolicy.None();
                     mapping.BrandFrom("brandPicker");
                     mapping.VariantsFromChildren("variant", variant => variant.IdFromProperty("variantSku"));
                 });
-            options.SearchProviders.AddContent(
-                "editorial",
-                provider =>
-                {
-                    provider.DocumentTypeAliases = ["article"];
-                    provider.ConfigureRequest((_, _) =>
-                        throw new InvalidOperationException("Must not run during inspection"));
-                });
-            options.SearchProviders.AddProduct("commerce", provider => provider.RequirePublishedPage = false);
-            options.SearchProviders.DefaultPublishedContentProviderAlias = "editorial";
+            options.ConfigureSearch(search =>
+            {
+                search.AddContentProvider(
+                    "editorial",
+                    provider =>
+                    {
+                        provider.DocumentTypeAliases = ["article"];
+                        provider.ConfigureRequest((_, _) =>
+                            throw new InvalidOperationException("Must not run during inspection"));
+                    });
+                search.AddProductProvider("commerce", provider => provider.RequirePublishedPage = false);
+                search.DefaultPublishedContentProviderAlias = "editorial";
+            });
         });
         ConfigurationViewModel snapshot =
-            DashboardConfigurationSnapshot.Create(
+            Snapshot(
                 services.GetRequiredService<RelewiseUmbracoConfiguration>(),
                 [],
                 false);
@@ -65,7 +89,7 @@ public class DashboardConfigurationTests
             Assert.Single(snapshot.Mappings, mapping => mapping.DocumentTypeAlias == "article");
 
         Assert.Equal("Node key", article.IdSource);
-        Assert.Equal(nameof(EditorialMapper), article.CustomMapperTypeName);
+        Assert.Equal(nameof(DashboardContentMapper), article.CustomMapperTypeName);
 
         DashboardFieldMappingViewModel heading =
             Assert.Single(article.Fields, field => field.SourcePropertyAlias == "heading");
@@ -90,7 +114,7 @@ public class DashboardConfigurationTests
             Assert.Single(product.Fields, field => field.SourcePropertyAlias == "prices");
 
         Assert.Equal("ListPrice", price.Destination);
-        Assert.Equal(nameof(PriceConverter), price.Conversion);
+        Assert.Equal(nameof(DashboardPriceConverter), price.Conversion);
         Assert.Contains(
             product.Relationships,
             relationship => relationship.Contains("brandPicker") && relationship.Contains("configured ID"));
@@ -131,12 +155,14 @@ public class DashboardConfigurationTests
                 : EntityUpdatePolicy.ReplaceProvidedProperties();
         }
 
-        using ServiceProvider services = Services(options => options.MapProduct("product", mapping =>
-        {
-            mapping.UpdatePolicy = Policy(delta, full);
-            mapping.VariantsFromChildren("variant", variant => variant.UpdatePolicy = Policy(!delta, !full));
-        }));
-        ConfigurationViewModel snapshot = DashboardConfigurationSnapshot.Create(
+        using ServiceProvider services = Services(options => options.MapProduct(
+            "product",
+            mapping =>
+            {
+                mapping.UpdatePolicy = Policy(delta, full);
+                mapping.VariantsFromChildren("variant", variant => variant.UpdatePolicy = Policy(!delta, !full));
+            }));
+        ConfigurationViewModel snapshot = Snapshot(
             services.GetRequiredService<RelewiseUmbracoConfiguration>(),
             [],
             true);
@@ -159,16 +185,20 @@ public class DashboardConfigurationTests
     [InlineData(true, true)]
     public void VariantSnapshotReflectsBothMappingsLifecyclePolicies(bool parent, bool child)
     {
-        using ServiceProvider services = Services(options => options.MapProduct("product", mapping =>
-        {
-            mapping.AdministrativeActions = parent
-                ? AdministrativeActionPolicy.Synchronize()
-                : AdministrativeActionPolicy.None();
-            mapping.VariantsFromChildren("variant", variant => variant.AdministrativeActions = child
-                ? AdministrativeActionPolicy.Synchronize()
-                : AdministrativeActionPolicy.None());
-        }));
-        ConfigurationViewModel snapshot = DashboardConfigurationSnapshot.Create(
+        using ServiceProvider services = Services(options => options.MapProduct(
+            "product",
+            mapping =>
+            {
+                mapping.AdministrativeActions = parent
+                    ? AdministrativeActionPolicy.Synchronize()
+                    : AdministrativeActionPolicy.None();
+                mapping.VariantsFromChildren(
+                    "variant",
+                    variant => variant.AdministrativeActions = child
+                        ? AdministrativeActionPolicy.Synchronize()
+                        : AdministrativeActionPolicy.None());
+            }));
+        ConfigurationViewModel snapshot = Snapshot(
             services.GetRequiredService<RelewiseUmbracoConfiguration>(),
             [],
             true);
@@ -178,12 +208,31 @@ public class DashboardConfigurationTests
         Assert.Equal(parent && child, variant.SynchronizeLifecycle);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SearchSectionIsAvailableOnlyWhenSearchExportIsConfigured(bool search)
+    {
+        using ServiceProvider services = Services(options =>
+        {
+            options.MapContent("article");
+            if (search)
+                options.ConfigureSearch();
+        });
+        ConfigurationViewModel snapshot = Snapshot(
+            services.GetRequiredService<RelewiseUmbracoConfiguration>(),
+            [],
+            false);
+        Assert.Equal(search, snapshot.SearchConfigured);
+        Assert.Empty(snapshot.SearchProviders);
+    }
+
     [Fact]
     public void EmptySnapshotDoesNotInventMappingsTrackingOrDefaultSearch()
     {
         using ServiceProvider services = Services(_ => { });
         ConfigurationViewModel snapshot =
-            DashboardConfigurationSnapshot.Create(
+            Snapshot(
                 services.GetRequiredService<RelewiseUmbracoConfiguration>(),
                 [],
                 false);
@@ -205,13 +254,16 @@ public class DashboardConfigurationTests
             options.MapBrand("brand");
             options.MapProduct("product", mapping => mapping.VariantsFromChildren("aaaVariant"));
             options.MapContent("aArticle");
-            options.SearchProviders.AddContent("zAll");
-            options.SearchProviders.AddProduct("catalogue");
-            options.SearchProviders.AddContent("articles", provider => provider.DocumentTypeAliases = ["aArticle"]);
-            options.SearchProviders.DefaultPublishedContentProviderAlias = "CATALOGUE";
+            options.ConfigureSearch(search =>
+            {
+                search.AddContentProvider("zAll");
+                search.AddProductProvider("catalogue");
+                search.AddContentProvider("articles", provider => provider.DocumentTypeAliases = ["aArticle"]);
+                search.DefaultPublishedContentProviderAlias = "CATALOGUE";
+            });
         });
         ConfigurationViewModel snapshot =
-            DashboardConfigurationSnapshot.Create(
+            Snapshot(
                 services.GetRequiredService<RelewiseUmbracoConfiguration>(),
                 [],
                 true);
@@ -301,27 +353,30 @@ public class DashboardConfigurationTests
             options.MapContent("guide");
             options.MapContent("viewOnly", mapping => mapping.Export = false);
             options.MapProduct("cataloguePage");
-            options.SearchProviders.AddContent(
-                "allContent",
-                provider =>
-                {
-                    provider.DisplayedAtLocation = "  ";
-                    provider.UnsupportedSegmentBehavior = UnsupportedSegmentBehavior.Ignore();
-                    provider.ConfigureRequest((_, _) =>
-                        throw new InvalidOperationException("Must not run while inspecting settings"));
-                });
-            options.SearchProviders.AddContent("articles", provider => provider.DocumentTypeAliases = ["article"]);
-            options.SearchProviders.AddProduct(
-                "catalogue",
-                provider =>
-                {
-                    provider.RequirePublishedPage = false;
-                    provider.DisplayedAtLocation = "Store catalogue";
-                });
-            options.SearchProviders.DefaultPublishedContentProviderAlias = "CATALOGUE";
+            options.ConfigureSearch(search =>
+            {
+                search.AddContentProvider(
+                    "allContent",
+                    provider =>
+                    {
+                        provider.DisplayedAtLocation = "  ";
+                        provider.UnsupportedSegmentBehavior = UnsupportedSegmentBehavior.Ignore();
+                        provider.ConfigureRequest((_, _) =>
+                            throw new InvalidOperationException("Must not run while inspecting settings"));
+                    });
+                search.AddContentProvider("articles", provider => provider.DocumentTypeAliases = ["article"]);
+                search.AddProductProvider(
+                    "catalogue",
+                    provider =>
+                    {
+                        provider.RequirePublishedPage = false;
+                        provider.DisplayedAtLocation = "Store catalogue";
+                    });
+                search.DefaultPublishedContentProviderAlias = "CATALOGUE";
+            });
         });
         ConfigurationViewModel snapshot =
-            DashboardConfigurationSnapshot.Create(
+            Snapshot(
                 services.GetRequiredService<RelewiseUmbracoConfiguration>(),
                 [],
                 true);
@@ -366,18 +421,20 @@ public class DashboardConfigurationTests
             options.MapContent("automatic", mapping => mapping.AutoMap());
             options.MapContent(
                 "explicit",
-                mapping => mapping.MapData("blocks", data => data.UseConverter<EditorialBlocksConverter>()));
+                mapping => mapping.MapData("blocks", data => data.UseConverter<DashboardDataConverter>()));
             options.MapBrand("brand");
 #pragma warning disable CS0618 // Verify the retained legacy mapper is described accurately.
-            options.AddContentType("legacy", mapping =>
-            {
-                mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace();
-                mapping.UseMapper(legacyMapper.Object);
-            });
+            options.AddContentType(
+                "legacy",
+                mapping =>
+                {
+                    mapping.UpdatePolicy = EntityUpdatePolicy.ClearAndReplace();
+                    mapping.UseMapper(legacyMapper.Object);
+                });
 #pragma warning restore CS0618
         });
         ConfigurationViewModel snapshot =
-            DashboardConfigurationSnapshot.Create(
+            Snapshot(
                 services.GetRequiredService<RelewiseUmbracoConfiguration>(),
                 [],
                 true);
@@ -392,7 +449,7 @@ public class DashboardConfigurationTests
         DashboardMappingViewModel explicitMapping =
             Assert.Single(snapshot.Mappings, mapping => mapping.DocumentTypeAlias == "explicit");
 
-        Assert.Equal(nameof(EditorialBlocksConverter), Assert.Single(explicitMapping.Fields).Conversion);
+        Assert.Equal(nameof(DashboardDataConverter), Assert.Single(explicitMapping.Fields).Conversion);
 
         DashboardMappingViewModel brand = Assert.Single(snapshot.Mappings, mapping => mapping.EntityType == "Brand");
 
@@ -423,7 +480,7 @@ public class DashboardConfigurationTests
                 mapping.VariantsFromChildren("variant");
             }));
         ConfigurationViewModel snapshot =
-            DashboardConfigurationSnapshot.Create(
+            Snapshot(
                 services.GetRequiredService<RelewiseUmbracoConfiguration>(),
                 [],
                 true);
@@ -487,6 +544,66 @@ public class DashboardConfigurationTests
         var response = Assert.IsType<ObjectResult>(await controller.ContentExport(false, default));
 
         Assert.Equal(409, response.StatusCode);
+    }
+
+    [Fact]
+    public void CoreSnapshotDoesNotNeedASearchContributor()
+    {
+        using ServiceProvider services = Services(options => options.MapContent("article"));
+        ConfigurationViewModel snapshot = DashboardConfigurationSnapshot.Create(
+            services.GetRequiredService<RelewiseUmbracoConfiguration>(),
+            [],
+            middlewareEnabled: false);
+        Assert.False(snapshot.SearchConfigured);
+        Assert.Empty(snapshot.SearchProviders);
+        Assert.Single(snapshot.Mappings);
+    }
+
+    [Fact]
+    public void SnapshotAppliesAllContributorsInRegistrationOrder()
+    {
+        using ServiceProvider services = Services(options => options.MapContent("article"));
+        var calls = new List<string>();
+        var first = new Mock<IDashboardConfigurationContributor>();
+        first.Setup(value => value.Apply(It.IsAny<RelewiseUmbracoConfiguration>(), It.IsAny<ConfigurationViewModel>()))
+            .Callback<RelewiseUmbracoConfiguration, ConfigurationViewModel>((_, snapshot) =>
+            {
+                calls.Add("first");
+                snapshot.SearchConfigured = true;
+            });
+        var second = new Mock<IDashboardConfigurationContributor>();
+        second.Setup(value => value.Apply(It.IsAny<RelewiseUmbracoConfiguration>(), It.IsAny<ConfigurationViewModel>()))
+            .Callback<RelewiseUmbracoConfiguration, ConfigurationViewModel>((_, snapshot) =>
+            {
+                Assert.True(snapshot.SearchConfigured);
+                snapshot.SearchConfigured = false;
+                calls.Add("second");
+            });
+        using ServiceProvider contributions = new ServiceCollection()
+            .AddSingleton(first.Object)
+            .AddSingleton(second.Object)
+            .BuildServiceProvider();
+
+        ConfigurationViewModel result = DashboardConfigurationSnapshot.Create(
+            services.GetRequiredService<RelewiseUmbracoConfiguration>(),
+            [],
+            middlewareEnabled: false,
+            contributions.GetServices<IDashboardConfigurationContributor>());
+
+        Assert.Equal(["first", "second"], calls);
+        Assert.False(result.SearchConfigured);
+    }
+
+    private static ConfigurationViewModel Snapshot(
+        RelewiseUmbracoConfiguration configuration,
+        List<NamedOptionsViewObject> clients,
+        bool middlewareEnabled)
+    {
+        return DashboardConfigurationSnapshot.Create(
+            configuration,
+            clients,
+            middlewareEnabled,
+            [new SearchDashboardContributor()]);
     }
 
     private static ServiceProvider ConnectionServices(Action<RelewiseOptionsBuilder> configure)

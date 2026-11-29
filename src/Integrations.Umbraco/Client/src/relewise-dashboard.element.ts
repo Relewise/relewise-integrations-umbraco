@@ -179,7 +179,7 @@ export class RelewiseDashboardElement extends UmbLitElement {
                     ${mapping.autoMap ? html`<p>AutoMap converts supported published properties into Data fields using automatic converter selection.</p>` : ''}
                     ${mapping.fields.length ? html`<div class="table-scroll"><uui-table aria-label=${`Field mappings for ${mapping.documentTypeAlias}`}>
                         <uui-table-head>
-                            <uui-table-head-cell>Umbraco property alias</uui-table-head-cell>
+                            <uui-table-head-cell>Source</uui-table-head-cell>
                             <uui-table-head-cell>Relewise destination</uui-table-head-cell>
                             <uui-table-head-cell>Conversion</uui-table-head-cell>
                         </uui-table-head>
@@ -319,8 +319,9 @@ export class RelewiseDashboardElement extends UmbLitElement {
     }
 
     private renderSearch(configuration: ConfigurationViewModel) {
+        if (!configuration.searchConfigured) return html``;
         return html`<uui-box headline="Search providers">
-            <p>Search providers query the same Relewise Dataset. Indexing runs independently through one shared pipeline.</p>
+            <p>Search providers query the same Relewise Dataset. Umbraco Search handles indexing independently of the named query providers.</p>
             ${configuration.searchProviders.length ? html`<div class="table-scroll"><table class="configuration-table" aria-label="Search providers">
                 <thead><tr>
                     <th scope="col">Provider alias</th>

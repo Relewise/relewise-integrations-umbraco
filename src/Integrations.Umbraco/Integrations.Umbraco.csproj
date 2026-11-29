@@ -1,17 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>net11.0</TargetFrameworks>
-		<Version>19.0.0-rc1</Version>
+		<TargetFrameworks>$(RelewiseUmbracoFramework)</TargetFrameworks>
+		<Version>$(RelewisePackageVersion)</Version>
 		<Nullable>enable</Nullable>
 		<WarningsAsErrors>true</WarningsAsErrors>
 		<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 		<AssemblyName>Relewise.Integrations.Umbraco</AssemblyName>
 		<RootNamespace>Relewise.Integrations.Umbraco</RootNamespace>
 		<Title>Relewise integration for Umbraco</Title>
-		<Description>Export Umbraco Content and catalogue entities to Relewise, with configurable search providers and automatic behavioral tracking.</Description>
+		<Description>Export Umbraco Content and catalogue entities to Relewise with automatic behavioral tracking. Combine with Relewise.Integrations.Umbraco.Search for Umbraco Search indexing and query providers.</Description>
 		<PackageIcon>logo.png</PackageIcon>
-		<PackageTags>Relewise;Umbraco;Umbraco-v19;Recommendations;Search;SearchEngine;Personalization;Recommender;umbraco-marketplace;Shoppertainment;retail-media;display-ads</PackageTags>
+		<PackageTags>Relewise;Umbraco;Umbraco-v$(UmbracoMajorVersion);Recommendations;Search;SearchEngine;Personalization;Recommender;umbraco-marketplace;Shoppertainment;retail-media;display-ads</PackageTags>
 		<requireLicenseAcceptance>false</requireLicenseAcceptance>
 		<PackageReadmeFile>README.md</PackageReadmeFile>
 		<PackageLicenseFile>LICENSE</PackageLicenseFile>
@@ -35,15 +35,16 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<!-- Umbraco 19 only: core search and cookie authentication require v19. -->
-		<PackageReference Include="Umbraco.Cms.Web.Common" Version="[19.0.0-rc1,20)" />
-		<PackageReference Include="Umbraco.Cms.Web.Website" Version="[19.0.0-rc1,20)" />
-		<PackageReference Include="Umbraco.Cms.Api.Common" Version="[19.0.0-rc1,20)" />
-		<PackageReference Include="Umbraco.Cms.Api.Management" Version="[19.0.0-rc1,20)" />
+		<PackageReference Include="Umbraco.Cms.Web.Common" Version="$(RelewiseUmbracoRange)" />
+		<PackageReference Include="Umbraco.Cms.Web.Website" Version="$(RelewiseUmbracoRange)" />
+		<PackageReference Include="Umbraco.Cms.Api.Common" Version="$(RelewiseUmbracoRange)" />
+		<PackageReference Include="Umbraco.Cms.Api.Management" Version="$(RelewiseUmbracoRange)" />
 	</ItemGroup>
 
 	<ItemGroup>
 		<InternalsVisibleTo Include="Relewise.Integrations.Umbraco.Tests" />
+		<InternalsVisibleTo Include="Relewise.Integrations.Umbraco.DemoStorefront.Tests" />
+		<InternalsVisibleTo Include="Relewise.Integrations.Umbraco.Search" />
 		<InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
 	</ItemGroup>
 
