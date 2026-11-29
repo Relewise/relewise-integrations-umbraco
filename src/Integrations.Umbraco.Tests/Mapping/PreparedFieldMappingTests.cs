@@ -146,7 +146,7 @@ public class PreparedFieldMappingTests
     }
 
     [Fact]
-    public async Task SnapshotMaterializesLazyValuesBeforeTheFrameworkScopeEnds()
+    public void SnapshotMaterializesLazyValuesBeforeTheFrameworkScopeEnds()
     {
         var values = new List<string> { "original" };
         var prepared = new PreparedIndexFields([Field("field", new IndexValue { Texts = values })]);
