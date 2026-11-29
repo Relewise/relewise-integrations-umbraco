@@ -24,6 +24,74 @@ These profiles compile against the matching CMS APIs and isolate their outputs. 
 `UmbracoMajorVersion` property when packing the Core and Search projects.
 DemoStorefront requires the default v19 profile.
 
+## Releases
+
+Core (`Relewise.Integrations.Umbraco`) and Search (`Relewise.Integrations.Umbraco.Search`) share
+one package version per Umbraco build profile, declared by `RelewisePackageVersion` in
+[`Directory.Build.props`](Directory.Build.props). The major identifies the supported CMS major;
+minor increments add compatible features and patch increments contain compatible fixes.
+Different profiles have independent minor/patch numbers. Maintain the versions in the implementation
+PR, or a separate version-update PR, and merge before releasing. No version-bump script is required.
+
+Use the repository's [publish-release skill](.agents/skills/publish-release/SKILL.md) to assess
+changes, recommend versions and perform the following process. The skill compares each profile
+against its own last published source; the latest GitHub release may cover a different profile.
+Release only affected/requested majors. A v17-only fix normally bumps only the v17 declaration and
+publishes its Core/Search pair. A shared fix can bump all three profiles in one PR.
+
+After merging into `main`:
+
+1. Open **Actions → Publish NuGet release → Run workflow**, selecting branch `main`.
+2. Set `profiles` explicitly, e.g. `17` or `17,18,19`. Supply one shared tag such as
+   `release-2026-12-10`, a descriptive title such as `Umbraco 17: export fixes`, and release notes.
+   Use `.2`, `.3`, etc. for additional releases on the same date. The tag identifies the shared
+   source commit, not a NuGet version. Notes should explain the changes for each selected profile.
+3. Leave `publish` unchecked to rehearse. All selected profiles build and run their package tests;
+   the v19 profile also tests DemoStorefront. The workflow packs both packages per profile and
+   checks NuGet for conflicts. A rehearsal creates workflow artifacts, but no Git tags, releases
+   or NuGet packages. Review the job summary and logs. If `main` changes, rehearse the new commit.
+4. Run again with the same selection and `publish` checked when ready to publish. The workflow
+   reads versions from the source commit's props file; the release tag cannot override them.
+   All selected builds and conflict checks must succeed before any package is pushed.
+5. Verify the completed run, NuGet package links and the shared GitHub release. It lists the
+   selected profile versions and contains their package files and `release-manifest.json` with
+   the source commit and checksums. Other profiles are not published or implicitly selected.
+
+The workflow requires GitHub release-write access and the NuGet trusted-publishing policy for
+`publish.yml`; it obtains a short-lived NuGet credential through `NuGet/login`. Publication is
+explicit, not triggered by ordinary merges or by manually publishing a GitHub release.
+If any selected package is a prerelease, the GitHub release is marked as a prerelease.
+The workflow leaves GitHub's existing “Latest” designation unchanged.
+
+### Existing versions and recovery
+
+NuGet versions cannot be overwritten. An existing package is skipped only when its ID, version,
+source commit and package payload match. The comparison ignores repository signatures and ZIP/OPC
+container metadata added during packaging/signing; it includes assemblies, dependencies, dashboard
+assets and documentation. A conflicting version stops the whole selection before new pushes begin:
+correct the version in a PR or remove an unaffected profile from the release selection.
+
+Publishing multiple packages is not atomic. Before pushing, the workflow stages every package and
+the manifest in a draft GitHub release. If a push fails or NuGet indexing takes longer than the
+bounded verification period, keep those assets and rerun the same tag and exact profile selection.
+The retry uses the original commit and checksum-verified package bytes, even if `main` has advanced;
+it skips verified existing packages and publishes only missing ones. Do not bump versions merely
+to retry a transport failure. The GitHub release remains a draft until every package is available.
+
+An interrupted staging operation without a manifest has not started pushing and can be rebuilt.
+Never replace/delete the manifest or package assets of a partially published release. A completed
+release can be rerun safely; conflicts, missing/corrupt assets and service errors fail explicitly.
+
+Run the offline release simulations from the repository root with Python 3.10 or newer:
+
+```sh
+python -m unittest discover -s .agents/skills/publish-release/scripts -p 'test_*.py' -v
+```
+
+These tests use temporary packages and simulated services; they do not publish anything.
+
+## Installed-package validation
+
 Compile against the minimum supported CMS dependencies and run installed-package smoke tests
 against the latest release in each supported major.
 

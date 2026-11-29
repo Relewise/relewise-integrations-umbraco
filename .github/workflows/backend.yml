@@ -3,6 +3,13 @@ name: backend
 on: [pull_request]
 
 jobs:
+  release-tooling:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Simulate selective releases, conflicts and partial retries
+        run: python3 -m unittest discover -s .agents/skills/publish-release/scripts -p 'test_*.py' -v
+
   build:
     runs-on: ubuntu-latest
     strategy:

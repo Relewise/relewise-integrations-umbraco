@@ -32,6 +32,8 @@
 
 ## Delivery
 
+- For coordinated NuGet releases, use `.agents/skills/publish-release/SKILL.md` and the release instructions in
+  `CONTRIBUTING.md`. Keep profile versions in `Directory.Build.props`; release tags do not supply package versions.
 - When requested changes are complete and validated, commit and push the task branch and create or update a pull request for GitHub review, unless the user explicitly asks to keep that work local. Use the agreed base branch and do not merge without authorization.
 - Before pushing, check local ReSharper warnings/errors as well as builds, relevant tests, namespaces, sorted/unused imports and formatting. A green build or CI run alone does not replace local inspections. Report any verification gap explicitly.
 

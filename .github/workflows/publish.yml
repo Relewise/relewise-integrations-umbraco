@@ -1,75 +1,136 @@
-name: publish to NuGet
+name: Publish NuGet release
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      profiles:
+        description: 'Umbraco majors to release (comma-separated: 17,18,19)'
+        required: true
+        default: '17,18,19'
+      tag:
+        description: 'Shared release tag: release-YYYY-MM-DD or release-YYYY-MM-DD.2'
+        required: true
+      title:
+        description: Release title
+        required: true
+      notes:
+        description: Release notes for the selected profiles
+        required: true
+      publish:
+        description: Publish packages and the GitHub release (false rehearses without writing)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A retry must finish or fail before another release can change the same package versions.
+concurrency:
+  group: nuget-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_TOOL: .agents/skills/publish-release/scripts/release.py
+
 jobs:
-  build:
+  plan:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    strategy:
-      fail-fast: true
-      matrix:
-        dotnet-version: ["11.0.x"]
-    defaults:
-      run:
-        working-directory: ./src/Integrations.Umbraco
-    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      commit: ${{ steps.plan.outputs.commit }}
+      resume: ${{ steps.plan.outputs.resume }}
     steps:
-    - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Validate selection and read versions from the release commit
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_PROFILES: ${{ inputs.profiles }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python3 "$RELEASE_TOOL" plan
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-plan
+          path: artifacts/release/plan.json
 
-    - uses: actions/setup-node@v6
-      with:
-        node-version: "24"
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-plan
+          path: artifacts/release
+      - uses: actions/setup-node@v6
+        if: needs.plan.outputs.resume != 'true'
+        with:
+          node-version: '24'
+      - uses: actions/setup-dotnet@v6
+        if: needs.plan.outputs.resume != 'true'
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Test release tooling
+        run: python3 -m unittest discover -s .agents/skills/publish-release/scripts -p 'test_*.py' -v
+      - name: Build, test and pack, or recover the original staged packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 "$RELEASE_TOOL" build --major ${{ matrix.major }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-packages-${{ matrix.major }}
+          path: artifacts/release/*.nupkg
 
-    - name: Setup .NET Core SDK ${{ matrix.dotnet-version }}
-      uses: actions/setup-dotnet@v6
-      with:
-         dotnet-version: |
-           10.0.x
-           ${{ matrix.dotnet-version }}
-
-    - name: Verify commit exists in origin/main
-      run: |
-        git fetch --no-tags --prune --depth=1 origin +refs/heads/*:refs/remotes/origin/*
-        git branch --remote --contains | grep origin/main
-    - name: Set VERSION variable from tag
-      run: |
-        VERSION=${GITHUB_REF##*/}
-        UMBRACO_MAJOR=${VERSION%%.*}
-        case "$UMBRACO_MAJOR" in
-          17|18|19) ;;
-          *) echo "Unsupported integration major: $UMBRACO_MAJOR"; exit 1 ;;
-        esac
-        echo "VERSION=$VERSION" >> $GITHUB_ENV
-        echo "UMBRACO_MAJOR=$UMBRACO_MAJOR" >> $GITHUB_ENV
-    - name: Build tests and dependencies
-      run: >-
-        dotnet build ../Integrations.Umbraco.Tests/Integrations.Umbraco.Tests.csproj
-        --configuration Release /p:Version=${VERSION} /p:UmbracoMajorVersion=${UMBRACO_MAJOR}
-    - name: Run tests
-      run: >-
-        dotnet test ../Integrations.Umbraco.Tests/Integrations.Umbraco.Tests.csproj
-        --configuration Release /p:Version=${VERSION} /p:UmbracoMajorVersion=${UMBRACO_MAJOR} --no-build
-    - name: Pack integration
-      run: >-
-        dotnet pack Integrations.Umbraco.csproj
-        --configuration Release /p:Version=${VERSION} /p:UmbracoMajorVersion=${UMBRACO_MAJOR} --no-build --output .
-    - name: Pack Search
-      run: >-
-        dotnet pack ../Integrations.Umbraco.Search/Integrations.Umbraco.Search.csproj
-        --configuration Release /p:Version=${VERSION} /p:UmbracoMajorVersion=${UMBRACO_MAJOR} --no-build --output .
-    - name: Log in to NuGet.org
-      uses: NuGet/login@v1
-      id: nuget-login
-      with:
-        user: bhk.relewise
-
-    - name: Push
-      run: |
-        dotnet nuget push Relewise.Integrations.Umbraco.${VERSION}.nupkg --source https://api.nuget.org/v3/index.json --api-key ${NUGET_TOKEN}
-        dotnet nuget push Relewise.Integrations.Umbraco.Search.${VERSION}.nupkg --source https://api.nuget.org/v3/index.json --api-key ${NUGET_TOKEN}
-      env:
-        NUGET_TOKEN: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-plan
+          path: artifacts/release
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-packages-*
+          merge-multiple: true
+          path: artifacts/release
+      - name: Check every selected package before allowing any publication
+        id: inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 "$RELEASE_TOOL" check
+      - name: Log in to NuGet.org
+        if: inputs.publish && steps.inventory.outputs.pending == 'true'
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: bhk.relewise
+      - name: Publish the verified packages and shared GitHub release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUGET_TOKEN: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          RELEASE_TITLE: ${{ inputs.title }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: python3 "$RELEASE_TOOL" publish

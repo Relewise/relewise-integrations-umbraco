@@ -1,0 +1,70 @@
+---
+name: publish-release
+description: Assess and publish coordinated Core/Search NuGet releases for selected Umbraco majors. Compare each profile with its last published source, recommend version changes, deliver missing version bumps through a PR, and rehearse or resume the release workflow. Do not use for ordinary dependency upgrades or publish merely because this skill is loaded.
+---
+
+# Publish a release
+
+Read [CONTRIBUTING.md](../../../CONTRIBUTING.md#releases) and the current
+[publishing workflow](../../../.github/workflows/publish.yml). Paths in those links are relative to this skill folder.
+Use the repository's GitHub remote; preserve unrelated local changes. Release only commits merged into `main`.
+The helpers in `scripts` implement workflow mechanics, not version-bump recommendations.
+
+## Assess
+
+1. Determine whether the user wants advice, a rehearsal, publication or recovery of an existing release.
+   Resolve the requested majors; distinguish an explicit v17-only request from a request to release all affected majors.
+   Inspect `Directory.Build.props` and both package projects. Core and Search share one version per profile.
+2. For each candidate major, find the latest relevant NuGet versions of **both** package IDs, including unlisted versions
+   and any partially published pair. Read the published nuspec's repository commit and the corresponding GitHub release
+   manifest when available. Older releases use numeric tags; verify their source against Git history if the nuspec lacks
+   provenance. First releases have no baseline. Never use only the most recent GitHub release for every major.
+3. Compare that profile's published source with the proposed `main` commit. Examine shared code, conditional compilation,
+   profile dependencies, transitive package changes and dashboard assets. Sample/test/docs-only changes normally do not
+   warrant a package release, but packaged README/license/assets can change package contents. Do not infer impact solely
+   from changed paths or assume a common commit means all profiles are affected. If a baseline cannot be established,
+   report the uncertainty and resolve it before claiming a profile is unaffected.
+4. Present a compact table: major, published Core/Search versions, proposed version, change impact and release/skip reason.
+   Recommend a patch for compatible fixes or a minor for compatible features. Check public API compatibility; flag breaking
+   changes rather than disguising them as a minor. Versions need not have matching minor/patch numbers across majors.
+   Respect explicit scope: do not add other majors to a v17-only publication; flag any shared changes still awaiting release.
+5. Inspect already-merged version bumps. Do not bump again when the declared version is appropriate and still available.
+   An existing version is not permission to overwrite it: identical source **and payload** may be retried; different content
+   requires a new version. NuGet versions are immutable. Avoid reusing a version even if its public index visibility lags.
+
+## Prepare changes when needed
+
+Edit only the selected `RelewisePackageVersion` declarations; no version-bump script is needed. Leave unrelated majors alone.
+Include necessary user-facing docs/dependency adjustments. Deliver these changes through a normal PR and the existing
+Trello delivery workflow. Wait for review and merge; do not merge or publish without authorization. A feature-branch bump,
+an unmerged PR or a successful rehearsal is not a published release.
+
+## Validate and publish
+
+Use a single shared tag such as `release-2026-12-10` (then `.2`, `.3` for additional releases that day), and a short title
+describing the change, e.g. `Umbraco 17: export fixes`. Notes must identify the selected profiles and explain changes since
+their respective baselines; do not use GitHub's previous-release comparison as the sole source for selective release notes.
+Stable v19 publication requires stable CMS dependencies; do not silently turn an RC into a stable release.
+
+Run the workflow from `main` first with `publish=false`, then inspect all checks and package statuses. Dispatch through
+`gh workflow run publish.yml --ref main --json`, supplying a JSON file on stdin with `profiles`, `tag`, `title`, `notes`
+and `publish`. Use structured JSON, not shell interpolation of notes. Publishing uses the main commit selected by that run;
+if main advances after rehearsal, review the new commit and repeat the rehearsal rather than claiming the earlier run
+validated it. No packages, tags or releases are written during a rehearsal.
+
+Only dispatch with `publish=true` when publication of that concrete scope is authorized. Creating this skill or asking for
+a simulation does not authorize an actual release. Wait for completion, inspect the job summary and the shared release
+manifest, and verify both package IDs/versions on NuGet. Report the release URL and exact source commit.
+
+## Recovery
+
+If publication partly succeeds, retain the draft release, tag, manifest and package assets. Retry the same tag and exact
+profile selection. The workflow recovers the original commit and packages, even if main has advanced, verifies their
+checksums, skips already-published matching packages and pushes only missing ones. It publishes the GitHub release only
+after all selected packages are observable on NuGet. Do not bump versions to recover a transport failure.
+
+For a conflict, stop and inspect identity, repository commit and payload differences; do not use `--skip-duplicate` to hide
+it. For NuGet/GitHub errors, fix the connection or permissions and retry the preserved release. Do not delete staged assets
+or endlessly rerun a persistent error. A draft without a manifest is an incomplete staging operation before any pushes;
+the workflow can rebuild and finish staging. Keep NuGet trusted publishing configured for `publish.yml`; the workflow uses
+a short-lived credential, not a checked-in key.
