@@ -11,6 +11,9 @@ namespace Relewise.Integrations.Umbraco.DemoStorefront.Seeding;
 
 internal static class DemoCatalogue
 {
+    public static string? CategoryForSku(string sku) =>
+        Products.FirstOrDefault(product => product.Sku == sku)?.Category;
+
     public static async Task EnsureAsync(IServiceProvider services)
     {
         var content = services.GetRequiredService<IContentService>();
@@ -138,6 +141,12 @@ internal static class DemoCatalogue
                 product.TemplateId = template;
                 SetText(product, PropertyAliases.Heading, item.Name);
                 product.SetValue(PropertyAliases.Sku, item.Sku);
+                if (product.HasProperty(PropertyAliases.Activities))
+                {
+                    product.SetValue(PropertyAliases.Activities,
+                        JsonSerializer.Serialize(DemoProductActivities.ForCategory(item.Category)));
+                }
+
                 SetText(product, PropertyAliases.BodyText, item.Description);
                 product.SetValue(PropertyAliases.HeroImage, "/images/" + item.Image + ".svg");
                 product.SetValue(

@@ -22,37 +22,41 @@ internal static class DemoProductActivities
     {
         var types = services.GetRequiredService<IContentTypeService>();
         IContentType productType = types.Get(DocumentTypeAliases.Product)!;
-        if (!productType.PropertyTypes.Any(property => property.Alias == PropertyAliases.Activities))
-        {
-            var dataTypes = services.GetRequiredService<IDataTypeService>();
-            IDataType[] available = [.. await dataTypes.GetAllAsync()];
-            IDataType? activities = available.FirstOrDefault(type => type.Name == DataTypeName);
-            if (activities == null)
-            {
-                IDataType multiple = available.Single(type =>
-                    type.Key == Constants.DataTypes.Guids.DropdownMultipleGuid);
-                activities = new DataType(
-                    services.GetRequiredService<PropertyEditorCollection>().Single(editor =>
-                        editor.Alias == multiple.EditorAlias),
-                    services.GetRequiredService<IConfigurationEditorJsonSerializer>())
-                {
-                    Name = DataTypeName,
-                    EditorUiAlias = multiple.EditorUiAlias,
-                    ConfigurationData = new Dictionary<string, object>
-                    {
-                        ["items"] = new[] { Hiking, Camping, Travel }
-                    }
-                };
-                await dataTypes.CreateAsync(activities, Constants.Security.SuperUserKey);
-            }
 
-            productType.AddPropertyType(new PropertyType(
-                services.GetRequiredService<IShortStringHelper>(), activities, PropertyAliases.Activities)
-            {
-                Name = "Activities"
-            });
-            await types.UpdateAsync(productType, Constants.Security.SuperUserKey);
+        // Backfill only when introducing the property; a later empty selection belongs to the editor.
+        if (productType.PropertyTypes.Any(property => property.Alias == PropertyAliases.Activities))
+        {
+            return;
         }
+
+        var dataTypes = services.GetRequiredService<IDataTypeService>();
+        IDataType[] available = [.. await dataTypes.GetAllAsync()];
+        IDataType? activities = available.FirstOrDefault(type => type.Name == DataTypeName);
+        if (activities == null)
+        {
+            IDataType multiple = available.Single(type =>
+                type.Key == Constants.DataTypes.Guids.DropdownMultipleGuid);
+            activities = new DataType(
+                services.GetRequiredService<PropertyEditorCollection>().Single(editor =>
+                    editor.Alias == multiple.EditorAlias),
+                services.GetRequiredService<IConfigurationEditorJsonSerializer>())
+            {
+                Name = DataTypeName,
+                EditorUiAlias = multiple.EditorUiAlias,
+                ConfigurationData = new Dictionary<string, object>
+                {
+                    ["items"] = new[] { Hiking, Camping, Travel }
+                }
+            };
+            await dataTypes.CreateAsync(activities, Constants.Security.SuperUserKey);
+        }
+
+        productType.AddPropertyType(new PropertyType(
+            services.GetRequiredService<IShortStringHelper>(), activities, PropertyAliases.Activities)
+        {
+            Name = "Activities"
+        });
+        await types.UpdateAsync(productType, Constants.Security.SuperUserKey);
 
         using IScope scope = services.GetRequiredService<IScopeProvider>().CreateScope();
         scope.EagerWriteLock(Constants.Locks.ContentTree);
@@ -60,29 +64,18 @@ internal static class DemoProductActivities
         var content = services.GetRequiredService<IContentService>();
         IContent[] nodes = [.. content.GetRootContent().SelectMany(root =>
             new[] { root }.Concat(content.GetPagedDescendants(root.Id, 0, 1000, out _)))];
-        Dictionary<int, string?> categories = nodes
-            .Where(node => node.ContentType.Alias == DocumentTypeAliases.ProductCategory)
-            .ToDictionary(node => node.Id, node => node.GetValue<string>(PropertyAliases.CategoryId));
 
         foreach (IContent product in nodes.Where(node => node.ContentType.Alias == DocumentTypeAliases.Product))
         {
-            string sku = product.GetValue<string>(PropertyAliases.Sku) ?? "";
-            if (!product.Published || product.Edited ||
+            string? category = DemoCatalogue.CategoryForSku(product.GetValue<string>(PropertyAliases.Sku) ?? "");
+            if (category == null || !product.Published || product.Edited ||
                 !product.AvailableCultures.All(culture => product.PublishedCultures.Contains(culture)) ||
-                product.GetValue(PropertyAliases.Activities) != null ||
-                !(sku.StartsWith("FIELDWORK-", StringComparison.Ordinal) ||
-                  sku.StartsWith("U19-SMOKE-", StringComparison.Ordinal)))
+                product.GetValue(PropertyAliases.Activities) != null)
             {
                 continue;
             }
 
-            string[] activities = categories.GetValueOrDefault(product.ParentId) switch
-            {
-                "FIELDWORK-CAMPING" => [Camping],
-                "FIELDWORK-DRINKWARE" => [Hiking, Camping],
-                _ => [Hiking, Travel]
-            };
-            product.SetValue(PropertyAliases.Activities, JsonSerializer.Serialize(activities));
+            product.SetValue(PropertyAliases.Activities, JsonSerializer.Serialize(ForCategory(category)));
             content.Save(product);
             if (!content.Publish(product, [.. product.PublishedCultures]).Success)
             {
@@ -91,5 +84,15 @@ internal static class DemoProductActivities
         }
 
         scope.Complete();
+    }
+
+    public static string[] ForCategory(string category)
+    {
+        return category switch
+        {
+            "camping" => [Camping],
+            "drinkware" => [Hiking, Camping],
+            _ => [Hiking, Travel]
+        };
     }
 }

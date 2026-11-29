@@ -182,7 +182,8 @@ options.MapProduct("product", mapping =>
 The example assumes that the indexing pipeline supplies `heading`, `stock`, `searchSummary`
 and multi-valued `activities`.
 See the DemoStorefront's [indexing notification handler](../samples/Integrations.Umbraco.DemoStorefront/Integration/Indexing/EditorialSearchFields.cs)
-for a contributed summary. The sample's editable Product Activities multi-select demonstrates
+for a summary combining prepared body-text fragments into one value per culture/segment variation.
+The sample's editable Product Activities multi-select demonstrates
 collection mapping with actual values such as Hiking, Camping and Travel.
 `FromIndexField()` and its options are supplied exclusively by
 `Relewise.Integrations.Umbraco.Search`. Using them without `ConfigureSearch()` fails during

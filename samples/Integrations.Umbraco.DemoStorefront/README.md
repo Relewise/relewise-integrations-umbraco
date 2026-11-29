@@ -116,6 +116,9 @@ numeric conversion, and `EditorialSearchFields` contributes one summary per lang
 Data. The editable Product Activities multi-select contains Hiking, Camping and Travel choices;
 its selected values map to a `StringList` that stays a list when only one activity is selected.
 See [DemoProductActivities.cs](Seeding/DemoProductActivities.cs) for the seeded values.
+Defaults follow the seed catalogue's categories. They are added when the property is first
+introduced and when new demo Products are created; subsequent starts preserve edited or
+cleared selections. Only known seed Products are backfilled, leaving drafts and custom Products alone.
 Prices still use a published Block List converter, while nested editorial blocks retain
 their existing property converters. `ConfigureSearch()` activates the indexing pipeline
 independently of these source choices.
