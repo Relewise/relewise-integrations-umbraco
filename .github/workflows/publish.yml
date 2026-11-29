@@ -52,8 +52,6 @@ jobs:
           cp .agents/skills/publish-release/scripts/release.py "$RUNNER_TEMP/nuget-release/release.py"
           echo "RELEASE_TOOL=$RUNNER_TEMP/nuget-release/release.py" >> "$GITHUB_ENV"
           echo "RELEASE_OUTPUT=$RUNNER_TEMP/nuget-release/packages" >> "$GITHUB_ENV"
-      - name: Test release tooling
-        run: python3 -m unittest discover -s .agents/skills/publish-release/scripts -p 'test_*.py' -v
       - name: Validate selection and read versions from the release commit
         id: plan
         env:

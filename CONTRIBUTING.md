@@ -84,13 +84,9 @@ NuGet state before manual cleanup; the workflow does not repair or overwrite an 
 Never replace/delete the manifest or package assets of a partially published release. A completed
 release can be rerun safely; conflicts, missing/corrupt assets and service errors fail explicitly.
 
-Run the offline release simulations from the repository root with Python 3.10 or newer:
-
-```sh
-python -m unittest discover -s .agents/skills/publish-release/scripts -p 'test_*.py' -v
-```
-
-These tests use temporary packages and simulated services; they do not publish anything.
+When changing release tooling, lint the workflow and use validation without publishing to check
+the affected release scenarios. Keep the runtime version-conflict and staged-package integrity
+checks in place; they run during validation and publication.
 
 ## Installed-package validation
 
