@@ -5,6 +5,7 @@ import itertools
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -70,6 +71,37 @@ class ReleaseTests(unittest.TestCase):
     def seed(self, plan):
         for item in release.package_entries(plan):
             (self.output / item["file"]).write_bytes(package(item))
+
+    def test_release_lookup_finds_a_draft_by_pending_tag(self):
+        draft = {"draft": True, "assets": [], "target_commitish": COMMIT}
+        with patch.object(
+            release,
+            "run",
+            side_effect=[json.dumps({"data": {"repository": {"release": {"databaseId": 42}}}}), json.dumps(draft)],
+        ) as runner:
+            self.assertEqual(draft, release.github_release("example/integration", "release-2026-12-10"))
+        self.assertEqual(("gh", "api", "graphql"), runner.call_args_list[0].args[:3])
+        self.assertEqual(("gh", "api", "repos/example/integration/releases/42"), runner.call_args.args)
+
+    def test_missing_release_is_distinguished_from_a_github_failure(self):
+        with patch.object(release, "run", return_value=json.dumps({"data": {"repository": {"release": None}}})):
+            self.assertIsNone(release.github_release("example/integration", "release-2026-12-10"))
+        with patch.object(release, "run", side_effect=RuntimeError("GitHub authentication failed")):
+            with self.assertRaisesRegex(RuntimeError, "authentication"):
+                release.github_release("example/integration", "release-2026-12-10")
+
+    def test_cli_build_uses_only_selected_profiles_and_stops_at_first_failure(self):
+        for profiles in (("17",), ("17", "19"), ("17", "18", "19")):
+            plan = make_plan(profiles)
+            (self.output / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+            with patch.object(sys, "argv", ["release.py", "build"]), patch.object(release, "run", return_value=COMMIT):
+                with patch.object(release, "build") as builder:
+                    release.main()
+                    self.assertEqual(list(profiles), [call.args[1] for call in builder.call_args_list])
+                with patch.object(release, "build", side_effect=RuntimeError("build failed")) as builder:
+                    with self.assertRaisesRegex(RuntimeError, "build failed"):
+                        release.main()
+                    self.assertEqual(1, builder.call_count)
 
     def test_all_seven_profile_selections_publish_only_the_selected_pairs(self):
         for count in (1, 2, 3):
@@ -149,7 +181,7 @@ class ReleaseTests(unittest.TestCase):
                 release.publish(plan)
             stage.assert_not_called()
 
-    def test_rehearsal_checks_packages_without_mutating_github_or_nuget(self):
+    def test_validation_checks_packages_without_mutating_github_or_nuget(self):
         plan = make_plan(("17",))
         self.seed(plan)
         with patch.object(release, "fetch", return_value=None), patch.object(release, "run") as run:
@@ -192,6 +224,16 @@ class ReleaseTests(unittest.TestCase):
         with patch.object(release, "download_asset", return_value=b"corrupt"):
             with self.assertRaises(ValueError):
                 release.build(plan, "17")
+
+    def test_missing_staged_package_stops_recovery_without_rebuilding(self):
+        plan = make_plan(("17",))
+        self.seed(plan)
+        with patch.object(release, "fetch", return_value=None):
+            plan["staged"] = release.check(plan)
+        with patch.object(release, "download_asset", side_effect=RuntimeError("Asset missing")):
+            with patch.object(release, "run") as runner, self.assertRaisesRegex(RuntimeError, "Asset missing"):
+                release.build(plan, "17")
+        runner.assert_not_called()
 
     def test_resume_rejects_different_scope_versions_and_source(self):
         plan = make_plan(("17",))
@@ -305,6 +347,17 @@ class ReleaseTests(unittest.TestCase):
                     release.stage(plan, manifest)
         self.assertEqual(4, run.call_count)
         self.assertEqual(release.MANIFEST, Path(run.call_args.args[4]).name)
+
+    def test_an_incomplete_existing_release_is_not_repaired_or_overwritten(self):
+        plan = make_plan(("17",))
+        for draft in (True, False):
+            with patch.object(release, "github_release", return_value={"draft": draft, "assets": []}):
+                with patch.object(release, "run", return_value=COMMIT) as runner:
+                    with self.assertRaisesRegex(ValueError, "no package manifest"):
+                        release.plan_release(plan["repository"], plan["tag"], ["17"])
+                    with self.assertRaisesRegex(ValueError, "no package manifest"):
+                        release.stage(plan, {})
+                    self.assertEqual([("git", "rev-parse", "HEAD")], [call.args for call in runner.call_args_list])
 
     def test_plan_uses_original_commit_on_retry_even_after_main_advances(self):
         # Real Git history exercises tag/source selection, rather than mocking that decision.

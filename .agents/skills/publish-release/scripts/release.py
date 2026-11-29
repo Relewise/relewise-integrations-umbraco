@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 
 PACKAGES = ("Relewise.Integrations.Umbraco", "Relewise.Integrations.Umbraco.Search")
-OUTPUT = Path("artifacts/release")
+OUTPUT = Path(os.environ.get("RELEASE_OUTPUT", "artifacts/release"))
 MANIFEST = "release-manifest.json"
 NUGET = "https://api.nuget.org/v3-flatcontainer"
 
@@ -31,13 +31,10 @@ def run(*args):
     return result.stdout.strip()
 
 
-def fetch(url, github=False):
-    headers = {"User-Agent": "relewise-umbraco-release"}
-    if github:
-        headers["Authorization"] = f"Bearer {os.environ['GH_TOKEN']}"
-        headers["Accept"] = "application/vnd.github+json"
+def fetch(url):
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
+        request = urllib.request.Request(url, headers={"User-Agent": "relewise-umbraco-release"})
+        with urllib.request.urlopen(request, timeout=60) as response:
             return response.read()
     except urllib.error.HTTPError as error:
         if error.code == 404:
@@ -46,8 +43,30 @@ def fetch(url, github=False):
 
 
 def github_release(repository, tag):
-    response = fetch(f"https://api.github.com/repos/{repository}/releases/tags/{tag}", github=True)
-    return json.loads(response) if response is not None else None
+    owner, name = repository.split("/")
+    # REST's tag endpoint omits drafts. GraphQL also resolves their pending tag names.
+    query = """query($owner: String!, $name: String!, $tag: String!) {
+      repository(owner: $owner, name: $name) { release(tagName: $tag) { databaseId } }
+    }"""
+    response = json.loads(
+        run(
+            "gh",
+            "api",
+            "graphql",
+            "-f",
+            f"query={query}",
+            "-f",
+            f"owner={owner}",
+            "-f",
+            f"name={name}",
+            "-f",
+            f"tag={tag}",
+        )
+    )
+    found = response["data"]["repository"]["release"]
+    if found is None:
+        return None
+    return json.loads(run("gh", "api", f"repos/{repository}/releases/{found['databaseId']}"))
 
 
 def download_asset(repository, tag, name):
@@ -124,12 +143,11 @@ def plan_release(repository, tag, profiles):
     source = run("git", "rev-parse", "HEAD")
     release = github_release(repository, tag)
     manifest = None
-    if release and any(asset["name"] == MANIFEST for asset in release["assets"]):
+    if release:
+        if not any(asset["name"] == MANIFEST for asset in release["assets"]):
+            raise ValueError("Existing release has no package manifest; inspect it before retrying.")
         manifest = json.loads(download_asset(repository, tag, MANIFEST))
         source = manifest["commit"]
-    elif release:
-        # Draft releases may not have materialized their Git tag yet.
-        source = release["target_commitish"]
     if not re.fullmatch(r"[0-9a-f]{40}", source):
         raise ValueError("A staged release must identify an exact source commit.")
     tag_exists = (
@@ -147,8 +165,6 @@ def plan_release(repository, tag, profiles):
     if manifest is not None:
         validate_manifest(manifest, plan)
         plan["staged"] = manifest
-    elif release and not release["draft"]:
-        raise ValueError("An existing public release has no package manifest; use a new release tag.")
     return plan
 
 
@@ -282,7 +298,9 @@ def check(plan):
 
 def stage(plan, manifest):
     release = github_release(plan["repository"], plan["tag"])
-    if release and any(asset["name"] == MANIFEST for asset in release["assets"]):
+    if release:
+        if not any(asset["name"] == MANIFEST for asset in release["assets"]):
+            raise ValueError("Existing release has no package manifest; inspect it before retrying.")
         existing = json.loads(download_asset(plan["repository"], plan["tag"], MANIFEST))
         if existing != manifest:
             raise ValueError("Cannot replace the staged package inventory.")
@@ -296,26 +314,22 @@ def stage(plan, manifest):
     body = f"{notes}\n\nBoth Core and Search are released for these profiles:\n\n| Umbraco | Package version |\n| --- | --- |\n{rows}\n"
     body_file = OUTPUT / "notes.md"
     body_file.write_text(body, encoding="utf-8")
-    if release is None:
-        run(
-            "gh",
-            "release",
-            "create",
-            plan["tag"],
-            "--repo",
-            plan["repository"],
-            "--target",
-            plan["commit"],
-            "--title",
-            title,
-            "--notes-file",
-            str(body_file),
-            "--draft",
-        )
-    elif not release["draft"]:
-        raise ValueError("Cannot stage packages into an existing public release.")
+    run(
+        "gh",
+        "release",
+        "create",
+        plan["tag"],
+        "--repo",
+        plan["repository"],
+        "--target",
+        plan["commit"],
+        "--title",
+        title,
+        "--notes-file",
+        str(body_file),
+        "--draft",
+    )
 
-    # A draft without the manifest is an interrupted staging operation: no pushes have started.
     # Upload the manifest last so every later retry must reuse these exact package bytes.
     for item in manifest["packages"]:
         run(
@@ -326,7 +340,6 @@ def stage(plan, manifest):
             str(OUTPUT / item["file"]),
             "--repo",
             plan["repository"],
-            "--clobber",
         )
     run("gh", "release", "upload", plan["tag"], str(OUTPUT / MANIFEST), "--repo", plan["repository"])
     return {"draft": True}
@@ -378,7 +391,6 @@ def publish(plan):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("plan", "build", "check", "publish"))
-    parser.add_argument("--major", choices=("17", "18", "19"))
     args = parser.parse_args()
     OUTPUT.mkdir(parents=True, exist_ok=True)
     if args.command == "plan":
@@ -386,10 +398,8 @@ def main():
             os.environ["GITHUB_REPOSITORY"], os.environ["RELEASE_TAG"], parse_profiles(os.environ["RELEASE_PROFILES"])
         )
         (OUTPUT / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
-        matrix = {"include": [{"major": major} for major in plan["versions"]]}
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
-            resume = str("staged" in plan).lower()
-            outputs.write(f"matrix={json.dumps(matrix)}\ncommit={plan['commit']}\nresume={resume}\n")
+            outputs.write(f"commit={plan['commit']}\n")
         print(json.dumps(plan, indent=2))
         return
 
@@ -397,9 +407,8 @@ def main():
     if run("git", "rev-parse", "HEAD") != plan["commit"]:
         raise ValueError("Checkout does not match the release commit.")
     if args.command == "build":
-        if args.major not in plan["versions"]:
-            raise ValueError("Build profile was not selected.")
-        build(plan, args.major)
+        for major in plan["versions"]:
+            build(plan, major)
     elif args.command == "check":
         check(plan)
     else:

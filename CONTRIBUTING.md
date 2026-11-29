@@ -46,11 +46,12 @@ After merging into `main`:
    `release-2026-12-10`, a descriptive title such as `Umbraco 17: export fixes`, and release notes.
    Use `.2`, `.3`, etc. for additional releases on the same date. The tag identifies the shared
    source commit, not a NuGet version. Notes should explain the changes for each selected profile.
-3. Leave `publish` unchecked to rehearse. All selected profiles build and run their package tests;
+3. Optionally leave `publish` unchecked to validate without publishing, e.g. before the first release or after workflow changes.
+   All selected profiles build and run their package tests;
    the v19 profile also tests DemoStorefront. The workflow packs both packages per profile and
-   checks NuGet for conflicts. A rehearsal creates workflow artifacts, but no Git tags, releases
-   or NuGet packages. Review the job summary and logs. If `main` changes, rehearse the new commit.
-4. Run again with the same selection and `publish` checked when ready to publish. The workflow
+   checks NuGet for conflicts. This validation run creates workflow artifacts, but no Git tags, releases
+   or NuGet packages. Review the job summary and logs.
+4. Run with `publish` checked when ready to publish. The workflow
    reads versions from the source commit's props file; the release tag cannot override them.
    All selected builds and conflict checks must succeed before any package is pushed.
 5. Verify the completed run, NuGet package links and the shared GitHub release. It lists the
@@ -78,7 +79,8 @@ The retry uses the original commit and checksum-verified package bytes, even if 
 it skips verified existing packages and publishes only missing ones. Do not bump versions merely
 to retry a transport failure. The GitHub release remains a draft until every package is available.
 
-An interrupted staging operation without a manifest has not started pushing and can be rebuilt.
+Missing/corrupt staged assets or a missing manifest stop recovery. Inspect the original run and
+NuGet state before manual cleanup; the workflow does not repair or overwrite an incomplete draft.
 Never replace/delete the manifest or package assets of a partially published release. A completed
 release can be rerun safely; conflicts, missing/corrupt assets and service errors fail explicitly.
 

@@ -1,6 +1,6 @@
 ---
 name: publish-release
-description: Assess and publish coordinated Core/Search NuGet releases for selected Umbraco majors. Compare each profile with its last published source, recommend version changes, deliver missing version bumps through a PR, and rehearse or resume the release workflow. Do not use for ordinary dependency upgrades or publish merely because this skill is loaded.
+description: Assess and publish coordinated Core/Search NuGet releases for selected Umbraco majors. Compare each profile with its last published source, recommend version changes, deliver missing version bumps through a PR, validate without publishing, and publish or retry approved releases. Do not use for ordinary dependency upgrades or publish merely because this skill is loaded.
 ---
 
 # Publish a release
@@ -12,7 +12,8 @@ The helpers in `scripts` implement workflow mechanics, not version-bump recommen
 
 ## Assess
 
-1. Determine whether the user wants advice, a rehearsal, publication or recovery of an existing release.
+1. Determine whether the user wants a release assessment, validation without publishing, publication or a retry.
+   A release assessment recommends scope and versions without editing files or publishing anything.
    Resolve the requested majors; distinguish an explicit v17-only request from a request to release all affected majors.
    Inspect `Directory.Build.props` and both package projects. Core and Search share one version per profile.
 2. For each candidate major, find the latest relevant NuGet versions of **both** package IDs, including unlisted versions
@@ -37,7 +38,7 @@ The helpers in `scripts` implement workflow mechanics, not version-bump recommen
 Edit only the selected `RelewisePackageVersion` declarations; no version-bump script is needed. Leave unrelated majors alone.
 Include necessary user-facing docs/dependency adjustments. Deliver these changes through a normal PR and the existing
 Trello delivery workflow. Wait for review and merge; do not merge or publish without authorization. A feature-branch bump,
-an unmerged PR or a successful rehearsal is not a published release.
+an unmerged PR or a successful validation run is not a published release.
 
 ## Validate and publish
 
@@ -46,11 +47,12 @@ describing the change, e.g. `Umbraco 17: export fixes`. Notes must identify the 
 their respective baselines; do not use GitHub's previous-release comparison as the sole source for selective release notes.
 Stable v19 publication requires stable CMS dependencies; do not silently turn an RC into a stable release.
 
-Run the workflow from `main` first with `publish=false`, then inspect all checks and package statuses. Dispatch through
+Dispatch the workflow from `main`. Use `publish=false` to validate without publishing, for example after workflow changes
+or before the first release. This builds, tests, packs and checks for NuGet conflicts without creating a release or
+publishing packages. Publication runs the same checks before pushing, so a separate validation run is optional. Dispatch through
 `gh workflow run publish.yml --ref main --json`, supplying a JSON file on stdin with `profiles`, `tag`, `title`, `notes`
-and `publish`. Use structured JSON, not shell interpolation of notes. Publishing uses the main commit selected by that run;
-if main advances after rehearsal, review the new commit and repeat the rehearsal rather than claiming the earlier run
-validated it. No packages, tags or releases are written during a rehearsal.
+and `publish`. Use structured JSON, not shell interpolation of notes. Each new release validates the main commit selected
+by that run. Validation creates workflow artifacts, but no Git tags, GitHub releases or NuGet publications.
 
 Only dispatch with `publish=true` when publication of that concrete scope is authorized. Creating this skill or asking for
 a simulation does not authorize an actual release. Wait for completion, inspect the job summary and the shared release
@@ -65,6 +67,7 @@ after all selected packages are observable on NuGet. Do not bump versions to rec
 
 For a conflict, stop and inspect identity, repository commit and payload differences; do not use `--skip-duplicate` to hide
 it. For NuGet/GitHub errors, fix the connection or permissions and retry the preserved release. Do not delete staged assets
-or endlessly rerun a persistent error. A draft without a manifest is an incomplete staging operation before any pushes;
-the workflow can rebuild and finish staging. Keep NuGet trusted publishing configured for `publish.yml`; the workflow uses
+or endlessly rerun a persistent error. Missing/corrupt staged assets or a missing manifest stop recovery: inspect the
+original run and NuGet state before any manual cleanup; do not automatically rebuild or overwrite the draft.
+Keep NuGet trusted publishing configured for `publish.yml`; the workflow uses
 a short-lived credential, not a checked-in key.

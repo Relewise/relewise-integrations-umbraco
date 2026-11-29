@@ -17,108 +17,65 @@ on:
         description: Release notes for the selected profiles
         required: true
       publish:
-        description: Publish packages and the GitHub release (false rehearses without writing)
+        description: Publish packages and the GitHub release (false validates without publishing)
         type: boolean
         default: false
 
-permissions:
-  contents: read
-
-# A retry must finish or fail before another release can change the same package versions.
+# Serialize publication and retries for the same package IDs.
 concurrency:
   group: nuget-release
   cancel-in-progress: false
 
-env:
-  RELEASE_TOOL: .agents/skills/publish-release/scripts/release.py
-
 jobs:
-  plan:
-    if: github.ref == 'refs/heads/main'
+  release:
     runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      commit: ${{ steps.plan.outputs.commit }}
-      resume: ${{ steps.plan.outputs.resume }}
+    timeout-minutes: 60
+    permissions:
+      # Draft release lookup/download requires push access, even when only validating a retry.
+      contents: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo '::error::Run this workflow from main.'
+          exit 1
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - name: Preserve release tooling and working files outside the source checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/nuget-release"
+          cp .agents/skills/publish-release/scripts/release.py "$RUNNER_TEMP/nuget-release/release.py"
+          echo "RELEASE_TOOL=$RUNNER_TEMP/nuget-release/release.py" >> "$GITHUB_ENV"
+          echo "RELEASE_OUTPUT=$RUNNER_TEMP/nuget-release/packages" >> "$GITHUB_ENV"
+      - name: Test release tooling
+        run: python3 -m unittest discover -s .agents/skills/publish-release/scripts -p 'test_*.py' -v
       - name: Validate selection and read versions from the release commit
         id: plan
         env:
-          GH_TOKEN: ${{ github.token }}
           RELEASE_PROFILES: ${{ inputs.profiles }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: python3 "$RELEASE_TOOL" plan
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-plan
-          path: artifacts/release/plan.json
-
-  build:
-    needs: plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.plan.outputs.commit }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-plan
-          path: artifacts/release
+          ref: ${{ steps.plan.outputs.commit }}
+          persist-credentials: false
       - uses: actions/setup-node@v6
-        if: needs.plan.outputs.resume != 'true'
         with:
           node-version: '24'
       - uses: actions/setup-dotnet@v6
-        if: needs.plan.outputs.resume != 'true'
         with:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Test release tooling
-        run: python3 -m unittest discover -s .agents/skills/publish-release/scripts -p 'test_*.py' -v
-      - name: Build, test and pack, or recover the original staged packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 "$RELEASE_TOOL" build --major ${{ matrix.major }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-packages-${{ matrix.major }}
-          path: artifacts/release/*.nupkg
-
-  publish:
-    needs: [plan, build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    permissions:
-      contents: write
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.plan.outputs.commit }}
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '11.0.x'
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-plan
-          path: artifacts/release
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: release-packages-*
-          merge-multiple: true
-          path: artifacts/release
+      - name: Build, test and pack all selected profiles, or recover their staged packages
+        run: python3 "$RELEASE_TOOL" build
       - name: Check every selected package before allowing any publication
         id: inventory
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: python3 "$RELEASE_TOOL" check
       - name: Log in to NuGet.org
         if: inputs.publish && steps.inventory.outputs.pending == 'true'
@@ -129,8 +86,13 @@ jobs:
       - name: Publish the verified packages and shared GitHub release
         if: inputs.publish
         env:
-          GH_TOKEN: ${{ github.token }}
           NUGET_TOKEN: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
           RELEASE_TITLE: ${{ inputs.title }}
           RELEASE_NOTES: ${{ inputs.notes }}
         run: python3 "$RELEASE_TOOL" publish
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: release-packages
+          path: ${{ runner.temp }}/nuget-release/packages
+          if-no-files-found: ignore
