@@ -10,6 +10,11 @@ Read [CONTRIBUTING.md](../../../CONTRIBUTING.md#releases) and the current
 Use the repository's GitHub remote; preserve unrelated local changes. Release only commits merged into `main`.
 The helpers in `scripts` implement workflow mechanics, not version-bump recommendations.
 
+The skill is the normal entry point for the complete release, including publication of the GitHub release.
+For example: `Publish the new Core feature across all supported Umbraco majors` or `Publish a patch release for Umbraco 17`.
+Every publication request includes the assessment and props-version checks below; the user need not request those separately
+or supply version numbers, workflow inputs, a tag, a title or release notes. Choose these from the assessed changes.
+
 ## Assess
 
 1. Determine whether the user wants a release assessment, validation without publishing, publication or a retry.
@@ -29,7 +34,9 @@ The helpers in `scripts` implement workflow mechanics, not version-bump recommen
    Recommend a patch for compatible fixes or a minor for compatible features. Check public API compatibility; flag breaking
    changes rather than disguising them as a minor. Versions need not have matching minor/patch numbers across majors.
    Respect explicit scope: do not add other majors to a v17-only publication; flag any shared changes still awaiting release.
-5. Inspect already-merged version bumps. Do not bump again when the declared version is appropriate and still available.
+5. Read the declared versions from the release commit on `main`, not from an open PR or the local working tree.
+   Reuse appropriate, available versions already bumped in an implementation PR; do not increment them again.
+   If the required implementation or version bump is still unmerged, stop before publication and report the prerequisite.
    An existing version is not permission to overwrite it: identical source **and payload** may be retried; different content
    requires a new version. NuGet versions are immutable. Avoid reusing a version even if its public index visibility lags.
 
@@ -37,13 +44,15 @@ The helpers in `scripts` implement workflow mechanics, not version-bump recommen
 
 Edit only the selected `RelewisePackageVersion` declarations; no version-bump script is needed. Leave unrelated majors alone.
 Include necessary user-facing docs/dependency adjustments. Deliver these changes through a normal PR and the existing
-Trello delivery workflow. Wait for review and merge; do not merge or publish without authorization. A feature-branch bump,
-an unmerged PR or a successful validation run is not a published release.
+Trello delivery workflow. Stop before publication until the PR is reviewed and merged; a release request does not authorize
+merging it. After merge, reassess `main` and continue within the user's authorized release scope. Do not treat an open PR
+as an alternative release source. A successful validation run does not publish anything.
 
 ## Validate and publish
 
 Use a single shared tag such as `release-2026-12-10` (then `.2`, `.3` for additional releases that day), and a short title
-describing the change, e.g. `Umbraco 17: export fixes`. Notes must identify the selected profiles and explain changes since
+describing the change, e.g. `Umbraco 17: export fixes`. Choose an unused tag for a new release; reuse a tag only to retry
+that release. Notes must identify the selected profiles and explain changes since
 their respective baselines; do not use GitHub's previous-release comparison as the sole source for selective release notes.
 Stable v19 publication requires stable CMS dependencies; do not silently turn an RC into a stable release.
 
@@ -56,7 +65,10 @@ by that run. Validation creates workflow artifacts, but no Git tags, GitHub rele
 
 Only dispatch with `publish=true` when publication of that concrete scope is authorized. Creating this skill or asking for
 a simulation does not authorize an actual release. Wait for completion, inspect the job summary and the shared release
-manifest, and verify both package IDs/versions on NuGet. Report the release URL and exact source commit.
+manifest, and verify both package IDs/versions on NuGet. Complete the GitHub release through the workflow; do not stop at a
+draft or ask the user to fill in the Actions form. A draft is temporary staging for recovery, not an additional approval
+step. Do not request publication approval again when the existing authorization covers the assessed scope.
+Report the published package versions, GitHub release URL and exact source commit.
 
 ## Recovery
 

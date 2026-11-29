@@ -33,30 +33,36 @@ minor increments add compatible features and patch increments contain compatible
 Different profiles have independent minor/patch numbers. Maintain the versions in the implementation
 PR, or a separate version-update PR, and merge before releasing. No version-bump script is required.
 
-Use the repository's [publish-release skill](.agents/skills/publish-release/SKILL.md) to assess
-changes, recommend versions and perform the following process. The skill compares each profile
-against its own last published source; the latest GitHub release may cover a different profile.
-Release only affected/requested majors. A v17-only fix normally bumps only the v17 declaration and
-publishes its Core/Search pair. A shared fix can bump all three profiles in one PR.
+Use the repository's [publish-release skill](.agents/skills/publish-release/SKILL.md) as the normal
+entry point. For example:
 
-After merging into `main`:
+- `Publish the new Core feature across all supported Umbraco majors.`
+- `Publish a patch release for Umbraco 17.`
+- `Assess what needs releasing, without changing or publishing anything.`
 
-1. Open **Actions → Publish NuGet release → Run workflow**, selecting branch `main`.
-2. Set `profiles` explicitly, e.g. `17` or `17,18,19`. Supply one shared tag such as
-   `release-2026-12-10`, a descriptive title such as `Umbraco 17: export fixes`, and release notes.
-   Use `.2`, `.3`, etc. for additional releases on the same date. The tag identifies the shared
-   source commit, not a NuGet version. Notes should explain the changes for each selected profile.
-3. Optionally leave `publish` unchecked to validate without publishing, e.g. before the first release or after workflow changes.
-   All selected profiles build and run their package tests;
-   the v19 profile also tests DemoStorefront. The workflow packs both packages per profile and
-   checks NuGet for conflicts. This validation run creates workflow artifacts, but no Git tags, releases
-   or NuGet packages. Review the job summary and logs.
-4. Run with `publish` checked when ready to publish. The workflow
-   reads versions from the source commit's props file; the release tag cannot override them.
-   All selected builds and conflict checks must succeed before any package is pushed.
-5. Verify the completed run, NuGet package links and the shared GitHub release. It lists the
-   selected profile versions and contains their package files and `release-manifest.json` with
-   the source commit and checksums. Other profiles are not published or implicitly selected.
+For a publication request, the skill handles the complete process:
+
+1. Compare each candidate profile with its own last published source, recommend the affected
+   majors and patch/minor versions, and explain the release selection. The most recent GitHub
+   release may cover a different profile. A v17-only release publishes only its Core/Search pair.
+2. Check the versions declared on `main`. Reuse correct, available bumps already merged with the
+   implementation. If a bump is missing or incorrect, deliver a version-update PR. If required
+   implementation/version changes are unmerged, stop before publication; open PRs are not release
+   sources. After merge, reassess `main` before continuing the authorized release.
+3. Choose a shared tag, title and release notes and dispatch the publishing workflow from `main`.
+   Tags such as `release-2026-12-10` (then `.2`, `.3`) identify the source commit, not NuGet versions.
+   The workflow reads package versions from the props file, builds/tests every selected profile
+   and checks all packages for conflicts before pushing. The v19 profile also tests DemoStorefront.
+4. Complete publication and verify both the NuGet packages and the published GitHub release.
+   Report versions, the release URL and the source commit. The release contains package files and
+   `release-manifest.json` with their source commit and checksums. The temporary draft used for
+   staging does not require a separate approval or manual publication step.
+
+You do not need to supply versions or fill in the Actions form. For manual operation, the same
+process is available through **Actions → Publish NuGet release → Run workflow** on `main`, with
+`profiles`, `tag`, `title` and `notes` supplied explicitly. Set `publish=true` to publish, or leave
+it false to build, test, pack and check conflicts without publishing. This optional validation run
+creates workflow artifacts, but no Git tags, GitHub releases or NuGet publications.
 
 The workflow requires GitHub release-write access and the NuGet trusted-publishing policy for
 `publish.yml`; it obtains a short-lived NuGet credential through `NuGet/login`. Publication is
