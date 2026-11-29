@@ -25,6 +25,23 @@ public class IndexFieldMappingOptions<TValue>
             throw new InvalidOperationException("A converter is already configured for this prepared field.");
 
         ConverterType = typeof(TConverter);
-        Converter = context => context.Resolve<TConverter>().ConvertAsync(context, context.CancellationToken);
+        Converter = ConvertAsync<TConverter>;
+    }
+
+    private static async ValueTask<TValue> ConvertAsync<TConverter>(IndexFieldMappingContext context)
+        where TConverter : class, IIndexFieldConverter<TValue>
+    {
+        try
+        {
+            return await context.Resolve<TConverter>().ConvertAsync(context, context.CancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            throw new InvalidOperationException(
+                $"Cannot convert prepared field '{context.SourceFieldName}' on document " +
+                $"'{context.PublishedContent.Key}' to '{context.Destination}' for cultures " +
+                $"'{string.Join(", ", context.CulturesToPublish)}'.",
+                error);
+        }
     }
 }

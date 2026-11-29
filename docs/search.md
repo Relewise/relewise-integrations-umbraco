@@ -143,66 +143,115 @@ members, and elements retain their existing search providers.
 
 ## Map prepared indexing fields
 
-Import `Relewise.Integrations.Umbraco.Search.Mapping` and call `ConfigureSearch()`.
-Prepared field names need not correspond to properties on the document:
+Umbraco Search prepares typed `IndexField` values before sending a document to an indexer.
+These values can contain extracted text, keywords, numbers or dates, with culture and segment
+information. They include fields contributed by `IContentIndexer` implementations and changes
+made through `ContentIndexingNotification`. A prepared field need not correspond to an Umbraco
+property; for example, an indexing extension can contribute a summary calculated from other fields.
+
+`Map` and `MapData` read published properties by default. The Search package adds
+`FromIndexField()` to their options, selecting a prepared field with the same `sourceName`
+argument. Activate Umbraco Search indexing with `ConfigureSearch()` and import both namespaces:
 
 ```csharp
+using Relewise.Integrations.Umbraco.Search;
+using Relewise.Integrations.Umbraco.Search.Mapping;
+
+// Inside the AddRelewise options callback:
+options.ConfigureSearch(); // Activates indexing; query providers are optional.
 options.MapProduct("product", mapping =>
 {
-    mapping.IdFromProperty("sku"); // Canonical identity still comes from the document.
+    mapping.IdFromProperty("sku"); // Canonical identity still comes from the published document.
     mapping.Map(product => product.DisplayName, "heading",
-        field => field.FromIndexField().UseConverter<PreparedHeadingConverter>()); // Prepared localized text.
-    mapping.MapData("stock", field => field.FromIndexField()); // Prepared invariant integer becomes numeric Data.
+        field => field.FromIndexField()); // One prepared text value per published culture.
+    mapping.MapData("stock", field => field.FromIndexField()); // An invariant integer becomes numeric Data.
     mapping.MapData("searchSummary", field =>
     {
-        field.DataKey = "summary"; // Destination key stays on the ordinary Data options.
-        field.FromIndexField().Collection = true; // Contributed localized text stored as a list.
+        field.DataKey = "summary"; // The exported Data key differs from the prepared source name.
+        field.FromIndexField().Collection = true; // Localized text stored as a list in each language.
     });
-    mapping.Map(product => product.ListPrice, "listPrices",
-        property => property.UseConverter<PriceConverter>()); // Reads the rich published property value.
+    mapping.MapData("bodyText"); // This field still uses the published property and its normal converters.
 });
-options.ConfigureSearch(); // Activates Search indexing; query providers remain optional.
 ```
 
-`Map` and `MapData` read published properties by default. Their `sourceName` argument becomes
-an indexing field name when `FromIndexField()` is selected. This extension and its options
-are supplied by the `Relewise.Integrations.Umbraco.Search` package. Call `ConfigureSearch()` to
-activate Umbraco Search indexing; using prepared-field mappings without it fails during configuration.
+The example assumes that the indexing pipeline supplies `heading`, `stock` and `searchSummary`.
+See the DemoStorefront's [indexing notification handler](../samples/Integrations.Umbraco.DemoStorefront/Integration/Indexing/EditorialSearchFields.cs)
+for a contributed summary. `FromIndexField()` and its options are supplied exclusively by
+`Relewise.Integrations.Umbraco.Search`. Using them without `ConfigureSearch()` fails during
+configuration. Installing the package alone does not activate indexing. Call `ConfigureSearch()`
+once; if already configured, add mappings to the existing registration rather than calling it again.
 
-`FromIndexField()` returns `IndexFieldMappingOptions<TValue>` for built-in properties or
-`IndexDataMappingOptions` for Data. Data is scalar by default; set `Collection = true` for
-lists, including single-item lists. Multiple values otherwise require a converter.
-The destination `DataKey` remains on `DataMappingOptions` and defaults to `sourceName`.
+### Conversion
 
-Both prepared-field option types support `UseConverter<TConverter>()`, constrained to
-`IIndexFieldConverter<TValue>` (`DataValue?` for Data). Published-property converters keep
-their existing interfaces and options; they cannot be combined with `FromIndexField()` on the
-same mapping. The selected source determines which converter contract applies.
+`FromIndexField()` returns `IndexFieldMappingOptions<TValue>` for built-in properties and
+`IndexDataMappingOptions` for Data. Select the source once per mapping and configure the returned
+options. The destination `DataKey` stays on `DataMappingOptions` and defaults to `sourceName`.
+Data is scalar by default; set `Collection = true` for a stable list shape even with one item.
+Multiple distinct values otherwise require a converter. Collection applies to default conversion;
+a custom converter determines its complete return value.
 
-A prepared-field converter returns `ValueTask<TValue>` from `ConvertAsync(context, token)`.
-Its context exposes the document's prepared `IndexField` values and `SourceFieldName`, so a
-converter can combine surrounding fields as well as the selected input. It also provides the owning document, published
-cultures, destination, scoped services and cancellation token. Concrete converter registrations use
-normal DI lifetimes; converters created by the integration are disposed after the export.
-See [PreparedHeadingConverter](../samples/Integrations.Umbraco.DemoStorefront/Integration/Converters/PreparedHeadingConverter.cs).
+For custom conversion, replace the DisplayName mapping above with a converter selected
+after `FromIndexField()`:
 
-Prepared mappings honor fields supplied by `IContentIndexer` and changes made in
-`ContentIndexingNotification`. They never substitute a published property when a field is
-absent. Missing Data maps to null, and missing multilingual values produce an empty value;
-removal of previously stored values still follows the [update policy](entity-mapping.md#entity-update-policy).
-A missing non-nullable scalar destination fails rather than inventing a value.
+```csharp
+mapping.Map(product => product.DisplayName, "heading",
+    field => field.FromIndexField().UseConverter<PreparedHeadingConverter>());
+```
 
-Default conversion supports localized text, keywords, invariant integers/decimals and
-collections. Dates become round-trip ISO 8601 text in Data. Text relevance tiers are combined;
-they do not configure Relewise ranking. A scalar built-in destination requires a single
-compatible value; `Multilingual` accepts one text per culture and `List<int>` accepts integers.
-Use a typed converter for currencies, localized numeric Data, mixed value types or segments.
-Unsupported shapes fail explicitly. Existing published-property mappings remain available for
-media, pickers, blocks and other editor-specific objects, and entity mappers still run last.
+Here `PreparedHeadingConverter` is a custom class implementing
+`IIndexFieldConverter<Multilingual?>`. The [DemoStorefront implementation](../samples/Integrations.Umbraco.DemoStorefront/Integration/Converters/PreparedHeadingConverter.cs)
+combines prepared text fragments into one DisplayName per published culture.
+`TValue` is inferred from the SDK destination property; a converter returning a different type
+is rejected by the generic constraint. For Data, implement `IIndexFieldConverter<DataValue?>`.
+Select a published-property field converter on the original `Map`/`MapData` options. Global
+published-property converters remain unchanged and are not consulted for prepared inputs.
+The two converter contracts cannot be combined on the same field mapping.
 
-For querying prepared Data, configure `provider.MapData<T>()` with the actual stored key,
-type and localization; a property editor's schema cannot describe a contributed or replaced
-field. This uses the same direct Relewise field queries and does not add search requests.
+An index-field converter returns `ValueTask<TValue>` from `ConvertAsync(context, token)`.
+Its context exposes `SourceFieldName`, destination, the owning `PublishedContent`, exported
+cultures, operation-scoped `Services`, cancellation, and **all** prepared fields for those cultures.
+Filter `context.Fields` by `context.SourceFieldName` to read the selected input, or inspect other
+fields when conversion needs surrounding values. Converters are called even when the selected
+field is missing, so custom implementations must decide how to handle that case.
+
+Register converter classes with normal DI lifetimes when needed. Registered services are owned
+by their DI scope; unregistered concrete converters are created and disposed within the export
+operation. Converter failures identify the document, source, destination and cultures while
+preserving the original exception; cancellation remains cancellation.
+
+Default conversion supports localized text, keywords, invariant integers/decimals and collections.
+Dates become round-trip ISO 8601 text in Data. Text relevance tiers are combined; they do not configure
+Relewise ranking. A scalar built-in destination requires a single compatible value; `Multilingual`
+accepts one text per culture and `List<int>` accepts integers. Use a typed converter for currencies,
+localized numeric Data, mixed value types or segments. Unsupported shapes fail explicitly.
+
+Prepared mappings never substitute published properties for missing fields. Default conversion
+returns null for missing Data, reference-type destinations or nullable value types, and an empty
+`Multilingual` for missing multilingual text. A missing non-nullable value type fails.
+Removal of previously stored values follows the [entity update policy](entity-mapping.md#entity-update-policy).
+
+Published-property mappings remain available for media, pickers, prices and nested blocks.
+The [DemoStorefront configuration](../samples/Integrations.Umbraco.DemoStorefront/Integration/DemoConfiguration.cs)
+combines these converters with prepared-field mappings; entity mappers still run last.
+
+### Querying the exported Data
+
+Configure `provider.MapData<T>()` with the actual stored key and value type when
+filtering, sorting or faceting prepared Data. The provider cannot infer a contributed field's
+output shape from an Umbraco property editor. To query the invariant numeric `stock` example,
+replace the parameterless `ConfigureSearch()` call above with:
+
+```csharp
+options.ConfigureSearch(search =>
+{
+    search.AddProductProvider("catalogue", provider =>
+    {
+        provider.MapData<double>("stock"); // Query field and exported numeric Data key are both stock.
+    });
+});
+```
+
+These bindings query the exported Relewise fields directly and do not add search requests.
 
 ## Product prices
 

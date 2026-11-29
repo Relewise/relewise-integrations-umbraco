@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -363,6 +364,95 @@ public class PreparedFieldMappingTests
              name == "Relewise.Integrations.Umbraco.Search"));
     }
 
+    [Fact]
+    public void PreparedConverterContractRejectsWrongValueAndPublishedPropertyConverters()
+    {
+        MethodInfo registration = typeof(IndexFieldMappingOptions<Multilingual?>)
+            .GetMethod(nameof(IndexFieldMappingOptions<Multilingual?>.UseConverter))!;
+
+        Assert.Throws<ArgumentException>(() => registration.MakeGenericMethod(typeof(PreparedDataConverter)));
+        Assert.Throws<ArgumentException>(() => registration.MakeGenericMethod(typeof(PublishedConverter)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConverterFailureIdentifiesTheDocumentSourceAndDestination(bool data)
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services);
+        var source = Mock.Of<IPublishedContent>(content => content.Key == Guid.NewGuid());
+        var mapping = new EntityMappingBuilder<Content>();
+        if (data)
+        {
+            mapping.MapData("computed", options =>
+            {
+                options.DataKey = "summary";
+                options.FromIndexField().UseConverter<FailingConverter<DataValue?>>();
+            });
+        }
+        else
+        {
+            mapping.Map(entity => entity.DisplayName, "computed", options =>
+                options.FromIndexField().UseConverter<FailingConverter<Multilingual?>>());
+        }
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            if (data)
+            {
+                await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!(
+                    source, ["en-US"], operation);
+            }
+            else
+            {
+                await Assert.Single(mapping.Definition.Properties).ApplyAsync(
+                    new Content("article"), source, ["en-US"], operation);
+            }
+        });
+
+        Assert.IsType<FormatException>(failure.InnerException);
+        Assert.Contains(source.Key.ToString(), failure.Message);
+        Assert.Contains("computed", failure.Message);
+        Assert.Contains(data ? "summary" : "DisplayName", failure.Message);
+        Assert.Contains("en-US", failure.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConverterCancellationIsNotWrappedAsMappingFailure(bool data)
+    {
+        await using ServiceProvider services = Services();
+        await using MappingOperation operation = Operation(services);
+        var mapping = new EntityMappingBuilder<Content>();
+        if (data)
+        {
+            mapping.MapData("computed", options =>
+                options.FromIndexField().UseConverter<CancellingConverter<DataValue?>>());
+        }
+        else
+        {
+            mapping.Map(entity => entity.DisplayName, "computed", options =>
+                options.FromIndexField().UseConverter<CancellingConverter<Multilingual?>>());
+        }
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            var source = Mock.Of<IPublishedContent>();
+            if (data)
+            {
+                await Assert.Single(mapping.Definition.DataMappings).PreparedConversion!(
+                    source, ["en-US"], operation);
+            }
+            else
+            {
+                await Assert.Single(mapping.Definition.Properties).ApplyAsync(
+                    new Content("article"), source, ["en-US"], operation);
+            }
+        });
+    }
+
     private static ServiceProvider Services()
     {
         var languages = new Mock<ILanguageService>();
@@ -381,6 +471,23 @@ public class PreparedFieldMappingTests
     private static IndexField Field(string name, IndexValue value, string? culture = null)
     {
         return new IndexField(name, value, culture, Segment: null);
+    }
+
+    private sealed class FailingConverter<TValue> : IIndexFieldConverter<TValue>
+    {
+        public async ValueTask<TValue> ConvertAsync(IndexFieldMappingContext context, CancellationToken token)
+        {
+            await Task.Yield();
+            throw new FormatException("Invalid contributed value.");
+        }
+    }
+
+    private sealed class CancellingConverter<TValue> : IIndexFieldConverter<TValue>
+    {
+        public ValueTask<TValue> ConvertAsync(IndexFieldMappingContext context, CancellationToken token)
+        {
+            return ValueTask.FromCanceled<TValue>(new CancellationToken(canceled: true));
+        }
     }
 
     private sealed class PublishedConverter : IPropertyMappingConverter<Multilingual?>,

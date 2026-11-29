@@ -88,8 +88,9 @@ alternatives to published-property mapping; existing converters and `AutoMap` ke
 
 ## Conversion and custom mapping
 
-`Map` infers `PropertyMappingOptions<TValue>` from its destination expression.
-`UseConverter<T>()` requires `IPropertyMappingConverter<TValue>`, so a price converter
+`Map` reads a published property by default and infers `PropertyMappingOptions<TValue>`
+from its destination expression. Its published-property `UseConverter<T>()` requires
+`IPropertyMappingConverter<TValue>`, so a price converter
 must asynchronously return the SDK property's `MultiCurrency?` type. A converter for
 Content/Product/Category DisplayName returns `Multilingual`; Brand.DisplayName uses
 `string`.
@@ -103,13 +104,18 @@ With the default `Synchronize()` policy and no explicit DisplayName mapping, a
 Brand uses its node name with the same language selection. `None()` omits these
 default business fields so they can remain under external control.
 
-`MapData` uses existing built-in and global converters by default. Selecting a
+`MapData` reads published properties through existing built-in and global converters by default. Selecting a
 field-specific `IAsyncRelewisePropertyValueConverter` bypasses that automatic selection
-for the field. Omitting an alias from the Umbraco schema fails an explicit `Map` or
-`MapData` mapping; it is not treated as an empty value. A custom Data key requires the converter to emit under the source
-property alias; converters that emit several custom keys cannot be arbitrarily renamed.
+for the field. A published-property mapping fails when its alias is absent from the Umbraco
+schema; it is not treated as an empty value. Renaming published-property Data with `DataKey`
+requires the converter to emit under the source property alias; converters that emit several
+custom keys cannot be arbitrarily renamed.
 
-Contexts expose the owning `PublishedContent`, current `SourceElement`, source
+[Prepared-field mappings](search.md#map-prepared-indexing-fields) read the indexing pipeline
+instead and do not require a matching property in the schema. Their converters return one
+`DataValue?` for the configured destination key.
+
+Published-property converter contexts expose the owning `PublishedContent`, current `SourceElement`, source
 `Property`, cultures, cancellation and operation-scoped `Services`. Nested block
 conversion retains its owner and changes the current element. Old property-only
 conversion calls remain valid but cannot reconstruct an owner.
@@ -127,9 +133,10 @@ When migrating a converter, replace its legacy registration rather than register
 Do not capture a scoped service in an existing singleton mapper or converter.
 Do not request another export/rebuild from inside a mapper or converter; recursive
 indexing is rejected to prevent deadlocks.
-Typed field converters use `ValueTask<TValue> ConvertAsync(PropertyMappingContext, CancellationToken)`.
-Data converters use `ValueTask ConvertAsync(RelewisePropertyConverterContext, CancellationToken)`. Data converters retain their existing
-culture-dependent scalar, multilingual or culture-suffixed output shapes.
+Typed published-property converters use `ValueTask<TValue> ConvertAsync(PropertyMappingContext, CancellationToken)`.
+Published-property Data converters use
+`ValueTask ConvertAsync(RelewisePropertyConverterContext, CancellationToken)` and retain
+their existing culture-dependent scalar, multilingual or culture-suffixed output shapes.
 
 Choose automatic Data mapping or explicit fields. Either may be combined with one
 `IEntityMapper<TEntity>`, which runs after fields, converters, relationships and child
