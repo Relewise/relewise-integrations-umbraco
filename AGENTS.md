@@ -8,6 +8,7 @@
 - Put control-flow bodies on separate, indented lines. Never put `return`, `continue` or `break` on the same line as its condition. Use braces for multiline bodies and all branches of an `if` with `else`/`else if`.
 - Use named arguments for boolean and null literals, and other arguments whose meaning is unclear at the call site, especially consecutive flags or omitted optional values.
 - Prefer small internal domain collections for shared mapping state when they can own lookup and membership rules; avoid exposing raw dictionaries across architectural boundaries or introducing wrappers without useful behavior.
+- Use semicolon declarations for empty classes, structs, records and interfaces, including marker interfaces and empty result/test types.
 - Simple method/constructor argument guards may remain on one line; prefer `ArgumentNullException.ThrowIfNull` and similar helpers.
 - Group scope ownership, service resolution, input preparation and working state into distinct paragraphs. Declare locals near their first use; avoid consecutive setup blocks that mix these responsibilities. Prefer imports or descriptive type aliases over fully qualified type names in method bodies.
 - Separate logical steps with blank lines. Wrap code at 120 columns. Expand long calls and signatures with one argument/parameter per line and consistent continuation indentation; keep short calls compact. Wrap long string content without changing its value. Expand enum members and empty constructors onto separate lines.

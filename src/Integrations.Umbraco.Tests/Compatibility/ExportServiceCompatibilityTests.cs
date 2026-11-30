@@ -370,9 +370,7 @@ public class ExportServiceCompatibilityTests
         }
     }
 
-    private sealed class InheritedLegacyExportService : LegacyExportService
-    {
-    }
+    private sealed class InheritedLegacyExportService : LegacyExportService;
 
     private sealed class ExplicitLegacyExportService : LegacyExportService, IExportContentService
     {
@@ -387,9 +385,7 @@ public class ExportServiceCompatibilityTests
         }
     }
 
-    private sealed class InheritedAsyncExportService : AsyncOnlyExportService
-    {
-    }
+    private sealed class InheritedAsyncExportService : AsyncOnlyExportService;
 
     private sealed class ExplicitAsyncExportService : AsyncOnlyExportService, IExportContentService
     {

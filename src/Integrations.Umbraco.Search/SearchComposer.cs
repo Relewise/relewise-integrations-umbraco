@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Relewise.Integrations.Umbraco.Controllers;
 using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.Search.Indexing;
+using Relewise.Integrations.Umbraco.Search.Searching;
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Models;
@@ -49,7 +50,13 @@ internal sealed class SearchComposer : IComposer
         RegisterServices(builder.Services);
         builder.Services.AddOptions<IndexOptions>()
             .PostConfigure<IServiceProvider>((indexes, services) =>
-                ConfigureIndexes(indexes, services.GetService<RelewiseUmbracoConfiguration>()));
+                ConfigureIndexes(indexes, services.GetService<RelewiseUmbracoConfiguration>()))
+            .Validate(
+                indexes => indexes.GetContentIndexRegistrations().All(index =>
+                    !typeof(IRelewiseIndexer).IsAssignableFrom(index.Indexer) ||
+                    index.IndexAlias == SearchExportOperations.IndexAlias),
+                "ConfigureSearch() manages automatic Relewise indexing. Use RegisterIndex() for additional query " +
+                "aliases instead of RegisterContentIndex() to avoid exporting the same document more than once.");
     }
 
     private static void RegisterServices(IServiceCollection services)
@@ -70,12 +77,12 @@ internal sealed class SearchComposer : IComposer
             provider.GetRequiredService<ILogger<IndexMetadataService>>(),
             clock: provider.GetService<TimeProvider>()));
 
-        services.TryAddTransient(provider => new MappedEntityIndexer(
+        services.TryAddTransient<IRelewiseIndexer>(provider => new MappedEntityIndexer(
             provider.GetRequiredService<UmbracoSearchExportSystem>(),
             provider.GetRequiredService<IndexMetadataService>()));
         services.TryAddTransient(provider => new MappedEntityChangeStrategy(
             provider.GetRequiredService<IExportSystem>()));
-        services.TryAddTransient(provider => new MappedEntitySearcher(
+        services.TryAddTransient<IRelewiseSearcher>(provider => new MappedEntitySearcher(
             provider.GetRequiredService<RelewiseUmbracoConfiguration>(),
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<IHttpContextAccessor>()));
@@ -89,7 +96,7 @@ internal sealed class SearchComposer : IComposer
         if (configuration == null || !configuration.UsesUmbracoSearch())
             return;
 
-        indexes.RegisterContentIndex<MappedEntityIndexer, MappedEntitySearcher, MappedEntityChangeStrategy>(
+        indexes.RegisterContentIndex<IRelewiseIndexer, IRelewiseSearcher, MappedEntityChangeStrategy>(
             SearchExportOperations.IndexAlias,
             sameOriginOnly: true,
             UmbracoObjectTypes.Document);
@@ -102,7 +109,7 @@ internal sealed class SearchComposer : IComposer
                     $"Search provider alias '{alias}' is already registered by Umbraco.");
             }
 
-            indexes.RegisterIndex<MappedEntityIndexer, MappedEntitySearcher>(alias);
+            indexes.RegisterIndex<IRelewiseIndexer, IRelewiseSearcher>(alias);
         }
 
         if (configuration.GetSearchOptions().DefaultPublishedContentProviderAlias != null)
@@ -114,7 +121,7 @@ internal sealed class SearchComposer : IComposer
             if (original == null)
             {
                 // A query-only alias leaves all automatic ingestion on the mapped-entities index.
-                indexes.RegisterIndex<MappedEntityIndexer, MappedEntitySearcher>(
+                indexes.RegisterIndex<IRelewiseIndexer, IRelewiseSearcher>(
                     SearchConstants.IndexAliases.PublishedContent);
                 return;
             }
@@ -135,7 +142,7 @@ internal sealed class SearchComposer : IComposer
         where TIndexer : class, IIndexer
         where TStrategy : class, IContentChangeStrategy
     {
-        indexes.RegisterContentIndex<TIndexer, MappedEntitySearcher, TStrategy>(
+        indexes.RegisterContentIndex<TIndexer, IRelewiseSearcher, TStrategy>(
             original.IndexAlias,
             original.SameOriginOnly,
             original.ContainedObjectTypes.ToArray());

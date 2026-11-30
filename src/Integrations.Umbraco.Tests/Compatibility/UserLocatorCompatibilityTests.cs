@@ -143,11 +143,7 @@ public class UserLocatorCompatibilityTests
         }
     }
 
-    private sealed class InheritedLegacyUserLocator(Task<User> result) : LegacyUserLocator(result)
-    {
-    }
+    private sealed class InheritedLegacyUserLocator(Task<User> result) : LegacyUserLocator(result);
 
-    private sealed class MissingUserLocator : IRelewiseUserLocator
-    {
-    }
+    private sealed class MissingUserLocator : IRelewiseUserLocator;
 }
