@@ -1,49 +1,96 @@
-name: publish to NuGet
+name: Publish NuGet release
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      profiles:
+        description: 'Umbraco majors to release (comma-separated: 17,18,19)'
+        required: true
+        default: '17,18,19'
+      tag:
+        description: 'Shared release tag: release-YYYY-MM-DD or release-YYYY-MM-DD.2'
+        required: true
+      title:
+        description: Release title
+        required: true
+      notes:
+        description: Release notes for the selected profiles
+        required: true
+      publish:
+        description: Publish packages and the GitHub release (false validates without publishing)
+        type: boolean
+        default: false
+
+# Serialize publication and retries for the same package IDs.
+concurrency:
+  group: nuget-release
+  cancel-in-progress: false
+
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
-      contents: read
+      # Draft release lookup/download requires push access, even when only validating a retry.
+      contents: write
       id-token: write
-    strategy:
-      fail-fast: true
-      matrix:
-        dotnet-version: ["10.0.x"]
-    defaults:
-      run:
-        working-directory: ./src/Integrations.Umbraco
-    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-    - uses: actions/checkout@v7
-
-    - name: Setup .NET Core SDK ${{ matrix.dotnet-version }}
-      uses: actions/setup-dotnet@v6
-      with:
-         dotnet-version: ${{ matrix.dotnet-version }}
-
-    - name: Verify commit exists in origin/main
-      run: |
-        git fetch --no-tags --prune --depth=1 origin +refs/heads/*:refs/remotes/origin/*
-        git branch --remote --contains | grep origin/main
-    - name: Set VERSION variable from tag
-      run: echo "VERSION=${GITHUB_REF##*/}" >> $GITHUB_ENV
-    - name: Build
-      run: dotnet build --configuration Release /p:Version=${VERSION}
-    - name: Test
-      run: dotnet test --configuration Release /p:Version=${VERSION} --no-build
-    - name: Pack
-      run: dotnet pack --configuration Release /p:Version=${VERSION} --no-build --output .
-    - name: Log in to NuGet.org
-      uses: NuGet/login@v1
-      id: nuget-login
-      with:
-        user: bhk.relewise
-
-    - name: Push
-      run: dotnet nuget push Relewise.Integrations.Umbraco.${VERSION}.nupkg --source https://api.nuget.org/v3/index.json --api-key ${NUGET_TOKEN}
-      env:
-        NUGET_TOKEN: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo '::error::Run this workflow from main.'
+          exit 1
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Preserve release tooling and working files outside the source checkout
+        run: |
+          mkdir -p "$RUNNER_TEMP/nuget-release"
+          cp .agents/skills/publish-release/scripts/release.py "$RUNNER_TEMP/nuget-release/release.py"
+          echo "RELEASE_TOOL=$RUNNER_TEMP/nuget-release/release.py" >> "$GITHUB_ENV"
+          echo "RELEASE_OUTPUT=$RUNNER_TEMP/nuget-release/packages" >> "$GITHUB_ENV"
+      - name: Validate selection and read versions from the release commit
+        id: plan
+        env:
+          RELEASE_PROFILES: ${{ inputs.profiles }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: python3 "$RELEASE_TOOL" plan
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build, test and pack all selected profiles, or recover their staged packages
+        run: python3 "$RELEASE_TOOL" build
+      - name: Check every selected package before allowing any publication
+        id: inventory
+        run: python3 "$RELEASE_TOOL" check
+      - name: Log in to NuGet.org
+        if: inputs.publish && steps.inventory.outputs.pending == 'true'
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: bhk.relewise
+      - name: Publish the verified packages and shared GitHub release
+        if: inputs.publish
+        env:
+          NUGET_TOKEN: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          RELEASE_TITLE: ${{ inputs.title }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: python3 "$RELEASE_TOOL" publish
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: release-packages
+          path: ${{ runner.temp }}/nuget-release/packages
+          if-no-files-found: ignore

@@ -1,4 +1,3 @@
-﻿using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Relewise.Client.DataTypes;
@@ -17,11 +16,12 @@ internal class RelewiseContentPublishedNotificationHandler : INotificationAsyncH
         _exportContentService = exportContentService;
     }
 
-    public async Task HandleAsync(ContentPublishedNotification notification, CancellationToken cancellationToken)
+    public async Task HandleAsync(ContentPublishedNotification notification, CancellationToken token)
     {
-        await _exportContentService.Export(new ExportContent(
-            notification.PublishedEntities.ToArray(), 
-            ContentUpdate.UpdateKind.ReplaceProvidedProperties), 
-            cancellationToken);
+        await _exportContentService.ExportAsync(
+            new ExportContent(
+                [.. notification.PublishedEntities],
+                ContentUpdate.UpdateKind.ReplaceProvidedProperties),
+            token);
     }
 }
