@@ -154,35 +154,46 @@ They add no methods. The package registers their implementations with DI; the im
 classes remain internal. These are Umbraco provider contracts, not Relewise SDK clients.
 Ordinary applications can continue using `ConfigureSearch()` without explicit index registrations.
 
-For advanced setups, use the interfaces in Umbraco's `IndexOptions` registrations.
-For example, after the registration above, explicitly select Relewise for the `articles`
-query alias and another provider for a separate alias:
+### Relewise for the website, Examine for the backoffice
+
+The registration example above already supports this setup: set
+`DefaultPublishedContentProviderAlias` to `articles`. Public published-content queries
+then use Relewise, while draft content, media, members and other backoffice indexes continue using Examine.
+Examine's published-content indexer and change strategy are retained too.
+
+For applications that configure Umbraco's index registrations explicitly, the equivalent
+selection is shown below. Keep `articles` configured as the default Relewise provider above,
+then register this callback after the Umbraco builder chain containing `AddComposers()`
+and `AddRelewise()`:
 
 ```csharp
 using Microsoft.Extensions.DependencyInjection;
-using Relewise.Integrations.Umbraco.Search.Indexing;
 using Relewise.Integrations.Umbraco.Search.Searching;
+using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Search.Configuration;
+using Umbraco.Cms.Core.Search.Indexing;
+using Umbraco.Cms.Search.Provider.Examine.Services;
+using SearchConstants = Umbraco.Cms.Core.Constants.Search;
 
 builder.Services.PostConfigure<IndexOptions>(indexes =>
 {
-    indexes.RegisterIndex<IRelewiseIndexer, IRelewiseSearcher>("articles");
-    indexes.RegisterIndex<IMyIndexer, IMySearcher>("other-provider");
+    indexes.RegisterContentIndex<IExamineIndexer, IRelewiseSearcher, IPublishedContentChangeStrategy>(
+        SearchConstants.IndexAliases.PublishedContent,
+        UmbracoObjectTypes.Document);
 });
 ```
 
-On Umbraco 17/18, import `Umbraco.Cms.Search.Core.Configuration` instead of
-`Umbraco.Cms.Core.Search.Configuration`. `IMyIndexer` and `IMySearcher` represent
-your application's DI-registered provider interfaces extending Umbraco's corresponding contracts.
-Register this callback after the Umbraco builder chain containing `AddComposers()` and `AddRelewise()`.
-You can select the indexer and searcher independently; each still uses its own backend.
+On Umbraco 17/18, use `Umbraco.Cms.Search.Core.Configuration` for `IndexOptions`,
+`Umbraco.Cms.Search.Core.Services.ContentIndexing` for the change strategy, and
+`Umbraco.Cms.Search.Core.Constants` for the constants alias. Install and register
+Umbraco's Examine Search provider when using the Search add-on on these versions.
 
-Keep `ConfigureSearch()` enabled to configure Relewise ingestion. An alias using
-`IRelewiseSearcher` must also be configured through `AddContentProvider()` or
-`AddProductProvider()` so its entity type and query settings are known. These query-only
-index registrations do not add automatic ingestion. `ConfigureSearch()` continues to
-handle exports of mapped entities when published documents change. Other providers'
-automatic indexing registrations remain unchanged.
+`ConfigureSearch()` already registers automatic Relewise ingestion. Do not add a
+second `RegisterContentIndex()` registration using `IRelewiseIndexer`: that would
+export the same documents twice and is rejected during options validation. Use
+`RegisterIndex<IRelewiseIndexer, IRelewiseSearcher>()` for additional query-only aliases;
+each such alias must also have an `AddContentProvider()` or `AddProductProvider()`
+configuration. Other providers can keep their own automatic indexing registrations.
 
 ## Map prepared indexing fields
 

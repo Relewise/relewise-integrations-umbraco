@@ -50,7 +50,13 @@ internal sealed class SearchComposer : IComposer
         RegisterServices(builder.Services);
         builder.Services.AddOptions<IndexOptions>()
             .PostConfigure<IServiceProvider>((indexes, services) =>
-                ConfigureIndexes(indexes, services.GetService<RelewiseUmbracoConfiguration>()));
+                ConfigureIndexes(indexes, services.GetService<RelewiseUmbracoConfiguration>()))
+            .Validate(
+                indexes => indexes.GetContentIndexRegistrations().All(index =>
+                    !typeof(IRelewiseIndexer).IsAssignableFrom(index.Indexer) ||
+                    index.IndexAlias == SearchExportOperations.IndexAlias),
+                "ConfigureSearch() manages automatic Relewise indexing. Use RegisterIndex() for additional query " +
+                "aliases instead of RegisterContentIndex() to avoid exporting the same document more than once.");
     }
 
     private static void RegisterServices(IServiceCollection services)
