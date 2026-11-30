@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Relewise.Integrations.Umbraco.Controllers;
 using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.Search.Indexing;
@@ -50,13 +51,9 @@ internal sealed class SearchComposer : IComposer
         RegisterServices(builder.Services);
         builder.Services.AddOptions<IndexOptions>()
             .PostConfigure<IServiceProvider>((indexes, services) =>
-                ConfigureIndexes(indexes, services.GetService<RelewiseUmbracoConfiguration>()))
-            .Validate(
-                indexes => indexes.GetContentIndexRegistrations().All(index =>
-                    !typeof(IRelewiseIndexer).IsAssignableFrom(index.Indexer) ||
-                    index.IndexAlias == SearchExportOperations.IndexAlias),
-                "ConfigureSearch() manages automatic Relewise indexing. Use RegisterIndex() for additional query " +
-                "aliases instead of RegisterContentIndex() to avoid exporting the same document more than once.");
+                ConfigureIndexes(indexes, services.GetService<RelewiseUmbracoConfiguration>()));
+        builder.Services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<IndexOptions>, SearchIndexOptionsValidator>());
     }
 
     private static void RegisterServices(IServiceCollection services)
@@ -95,6 +92,12 @@ internal sealed class SearchComposer : IComposer
     {
         if (configuration == null || !configuration.UsesUmbracoSearch())
             return;
+
+        if (indexes.GetIndexRegistration(SearchExportOperations.IndexAlias) != null)
+        {
+            throw new InvalidOperationException(
+                $"Index alias '{SearchExportOperations.IndexAlias}' is already registered by Umbraco.");
+        }
 
         indexes.RegisterContentIndex<IRelewiseIndexer, IRelewiseSearcher, MappedEntityChangeStrategy>(
             SearchExportOperations.IndexAlias,
