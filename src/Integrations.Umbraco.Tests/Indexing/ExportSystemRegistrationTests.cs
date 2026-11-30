@@ -9,6 +9,7 @@ using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Relewise.Integrations.Umbraco.Search;
 using Relewise.Integrations.Umbraco.Search.Indexing;
+using Relewise.Integrations.Umbraco.Search.Searching;
 using Umbraco.Cms.Core.Cache;
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.Events;
@@ -18,13 +19,18 @@ using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Notifications;
 using Umbraco.Cms.Core.Scoping;
 #if !UMBRACO_SEARCH_ADDON
+using Umbraco.Cms.Core.Search;
 using Umbraco.Cms.Core.Search.Configuration;
 using Umbraco.Cms.Core.Search.Indexing;
 #endif
 using Umbraco.Cms.Core.Services.Navigation;
 #if UMBRACO_SEARCH_ADDON
 using Umbraco.Cms.Search.Core.Configuration;
+#endif
+using Umbraco.Cms.Search.Core.DependencyInjection;
+#if UMBRACO_SEARCH_ADDON
 using Umbraco.Cms.Search.Core.Models.Configuration;
+using Umbraco.Cms.Search.Core.Services;
 using Umbraco.Cms.Search.Core.Services.ContentIndexing;
 #endif
 #if !UMBRACO_SEARCH_ADDON
@@ -38,6 +44,88 @@ namespace Relewise.Integrations.Umbraco.Tests.Indexing;
 
 public class ExportSystemRegistrationTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MixedProvidersResolveExplicitInterfacesWithoutChangingUnrelatedRegistrations(bool useDefault)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton(Mock.Of<IHostApplicationLifetime>());
+        services.AddSingleton(Mock.Of<IBackgroundTaskQueue>());
+        services.AddSingleton(Mock.Of<ICoreScopeProvider>());
+        services.AddHttpContextAccessor();
+
+        var otherIndexer = new Mock<IIndexer>(MockBehavior.Strict);
+        var otherSearcher = new Mock<ISearcher>(MockBehavior.Strict);
+        services.AddSingleton(otherIndexer.Object);
+        services.AddSingleton(otherSearcher.Object);
+
+        var builder = new TestBuilder(services);
+        builder.AddSearchCore();
+        SearchComposer.ConfigureIntegration(builder);
+        builder.AddRelewise(options =>
+        {
+            options.MapContent("article");
+            options.ConfigureSearch(search =>
+            {
+                search.AddContentProvider("articles");
+                if (useDefault)
+                    search.DefaultPublishedContentProviderAlias = "articles";
+            });
+        });
+        services.Configure<IndexOptions>(indexes =>
+            indexes.RegisterContentIndex<IIndexer, ISearcher, IPublishedContentChangeStrategy>(
+                SearchConstants.IndexAliases.PublishedContent,
+                sameOriginOnly: false,
+                UmbracoObjectTypes.Document));
+        services.PostConfigure<IndexOptions>(indexes =>
+        {
+            indexes.RegisterIndex<IIndexer, IRelewiseSearcher>("articles");
+            indexes.RegisterIndex<IRelewiseIndexer, ISearcher>("external-search");
+            indexes.RegisterIndex<IIndexer, ISearcher>("other-provider");
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true });
+        var indexers = provider.GetRequiredService<IIndexerResolver>();
+        var searchers = provider.GetRequiredService<ISearcherResolver>();
+
+        Assert.Same(otherIndexer.Object, indexers.GetIndexer("articles"));
+        Assert.IsType<MappedEntitySearcher>(searchers.GetSearcher("articles"));
+        Assert.IsType<MappedEntityIndexer>(indexers.GetIndexer("external-search"));
+        Assert.Same(otherSearcher.Object, searchers.GetSearcher("external-search"));
+        Assert.Same(otherIndexer.Object, indexers.GetIndexer("other-provider"));
+        Assert.Same(otherSearcher.Object, searchers.GetSearcher("other-provider"));
+        Assert.Same(otherIndexer.Object, indexers.GetIndexer(SearchConstants.IndexAliases.PublishedContent));
+        if (useDefault)
+        {
+            Assert.IsType<MappedEntitySearcher>(searchers.GetSearcher(SearchConstants.IndexAliases.PublishedContent));
+        }
+        else
+        {
+            Assert.Same(otherSearcher.Object, searchers.GetSearcher(SearchConstants.IndexAliases.PublishedContent));
+        }
+
+        Assert.IsType<MappedEntityIndexer>(indexers.GetIndexer(SearchExportOperations.IndexAlias));
+        Assert.IsType<MappedEntitySearcher>(searchers.GetSearcher(SearchExportOperations.IndexAlias));
+        Assert.NotSame(
+            provider.GetRequiredService<IRelewiseIndexer>(),
+            provider.GetRequiredService<IRelewiseIndexer>());
+        Assert.NotSame(
+            provider.GetRequiredService<IRelewiseSearcher>(),
+            provider.GetRequiredService<IRelewiseSearcher>());
+        Assert.Single(provider.GetServices<IRelewiseIndexer>());
+        Assert.Single(provider.GetServices<IRelewiseSearcher>());
+        ContentIndexRegistration[] contentIndexes =
+            provider.GetRequiredService<IOptions<IndexOptions>>().Value.GetContentIndexRegistrations();
+        Assert.Equal(2, contentIndexes.Length);
+        Assert.Single(contentIndexes, index => index.IndexAlias == SearchExportOperations.IndexAlias);
+        otherIndexer.VerifyNoOtherCalls();
+        otherSearcher.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -72,7 +160,7 @@ public class ExportSystemRegistrationTests
         var published = Assert.IsAssignableFrom<IndexRegistration>(
             result.GetIndexRegistration(SearchConstants.IndexAliases.PublishedContent));
 
-        Assert.Equal(typeof(MappedEntitySearcher), published.Searcher);
+        Assert.Equal(typeof(IRelewiseSearcher), published.Searcher);
         Assert.Single(result.GetContentIndexRegistrations(),
             index => index.IndexAlias == SearchExportOperations.IndexAlias);
         if (existingIndex)

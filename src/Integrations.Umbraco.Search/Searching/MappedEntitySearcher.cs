@@ -55,19 +55,13 @@ using UFilter = Umbraco.Cms.Core.Search.Querying.Filtering.Filter;
 #if UMBRACO_SEARCH_ADDON
 using UFilter = Umbraco.Cms.Search.Core.Models.Searching.Filtering.Filter;
 #endif
-#if !UMBRACO_SEARCH_ADDON
-using UmbracoSearcher = Umbraco.Cms.Core.Search.ISearcher;
-#endif
-#if UMBRACO_SEARCH_ADDON
-using UmbracoSearcher = Umbraco.Cms.Search.Core.Services.ISearcher;
-#endif
 
-namespace Relewise.Integrations.Umbraco.Search;
+namespace Relewise.Integrations.Umbraco.Search.Searching;
 
 internal sealed class MappedEntitySearcher(
     RelewiseUmbracoConfiguration configuration,
     IServiceScopeFactory scopes,
-    IHttpContextAccessor http) : UmbracoSearcher
+    IHttpContextAccessor http) : IRelewiseSearcher
 {
     public async Task<SearchResult> SearchAsync(
         string indexAlias,
