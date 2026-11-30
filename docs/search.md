@@ -188,9 +188,11 @@ On Umbraco 17/18, use `Umbraco.Cms.Search.Core.Configuration` for `IndexOptions`
 `Umbraco.Cms.Search.Core.Constants` for the constants alias. Install and register
 Umbraco's Examine Search provider when using the Search add-on on these versions.
 
-`ConfigureSearch()` already registers automatic Relewise ingestion. Do not add a
-second `RegisterContentIndex()` registration using `IRelewiseIndexer`: that would
-export the same documents twice and is rejected during options validation. Use
+`ConfigureSearch()` already registers automatic Relewise ingestion. Leave that
+content-index registration unchanged, including its indexer, change strategy, document
+scope and same-origin setting. Replacing it can stop publication exports; adding an
+automatic registration that reuses its indexer or change strategy can export documents
+twice. Both cases are rejected after all `IndexOptions` configuration callbacks have run. Use
 `RegisterIndex<IRelewiseIndexer, IRelewiseSearcher>()` for additional query-only aliases;
 each such alias must also have an `AddContentProvider()` or `AddProductProvider()`
 configuration. Other providers can keep their own automatic indexing registrations.
