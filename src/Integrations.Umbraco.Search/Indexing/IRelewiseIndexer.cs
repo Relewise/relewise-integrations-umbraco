@@ -10,6 +10,4 @@ namespace Relewise.Integrations.Umbraco.Search.Indexing;
 /// <summary>
 /// Identifies the Relewise indexer when registering indexes alongside other Umbraco search providers.
 /// </summary>
-public interface IRelewiseIndexer : IIndexer
-{
-}
+public interface IRelewiseIndexer : IIndexer;
