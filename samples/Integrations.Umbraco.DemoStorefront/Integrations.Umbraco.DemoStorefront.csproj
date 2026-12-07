@@ -24,7 +24,7 @@
   <ItemGroup>
     <StorefrontClientInputs Include="Client/**" Exclude="Client/node_modules/**" />
     <Content Remove="Client/**;wwwroot/storefront/**" />
-    <Content Update="local.settings.json" CopyToPublishDirectory="Never" />
+    <Content Update="appsettings.local.json;local.settings.json" CopyToPublishDirectory="Never" />
     <None Remove="Client/node_modules/**" />
   </ItemGroup>
   <Target Name="RestoreStorefrontClient" Inputs="Client/package.json;Client/package-lock.json" Outputs="Client/node_modules/.package-lock.json">

@@ -44,7 +44,7 @@ open the DemoStorefront folder and run `dotnet run` in its integrated terminal.
    behavioral events. In My Relewise, obtain its **Dataset ID**, **API Key** and
    **Server URL**. The key must permit entity updates and administrative actions,
    entity reads, search and predictions, recommendations and behavioral tracking.
-2. Create `local.settings.json` in the current DemoStorefront directory
+2. Create `appsettings.local.json` in the current DemoStorefront directory
    (`samples/Integrations.Umbraco.DemoStorefront`):
 
    ```json
@@ -58,7 +58,8 @@ open the DemoStorefront folder and run `dotnet run` in its integrated terminal.
    ```
 
    Replace all placeholders with the Dataset's values. Use the complete Server URL
-   from My Relewise. The repository's `.gitignore` excludes this file from Git.
+   from My Relewise. The repository's `.gitignore` excludes this file from Git. Existing installs can keep using
+   `local.settings.json`. If both files define a setting, `appsettings.local.json` takes precedence.
 
    In production applications using the integration, store API credentials in a
    managed secret store such as Azure Key Vault and load them through configuration.
@@ -82,8 +83,12 @@ open the DemoStorefront folder and run `dotnet run` in its integrated terminal.
 
 For backoffice editing, open `/umbraco`. The default account is `demo@example.invalid`;
 [DemoSetup.cs](Setup/DemoSetup.cs) defines its generated local password. To use your own
-account, set Umbraco's unattended installation credentials in `local.settings.json`
+account, set Umbraco's unattended installation credentials in `appsettings.local.json`
 **before first startup**.
+
+Open **Fieldwork storefront** to edit the home page heading, introduction and image.
+Open a product under **Fieldwork equipment** to edit its page, catalogue details,
+prices and variants. Price entries pair a currency with an amount.
 
 Database, indexes, logs and credentials are ignored by Git. Stop the site before
 removing its ignored `umbraco/Data` directory to start with a fresh CMS database.
