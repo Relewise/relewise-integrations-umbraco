@@ -226,7 +226,7 @@ or add ReSharper steps to CI/CD.
 ### Local DemoStorefront smoke test
 Read [the storefront setup and behavior guide](../../../samples/Integrations.Umbraco.DemoStorefront/README.md)
 before running the host. Use local Relewise API/Datasets only, with credentials in
-ignored `local.settings.json` or environment variables. Never substitute a production
+Git-ignored `appsettings.Local.json` or environment variables. Never substitute a production
 Dataset or Examine when Relewise is unavailable. Missing local API access blocks
 completion of the connected smoke test; report that gap rather than claiming success.
 

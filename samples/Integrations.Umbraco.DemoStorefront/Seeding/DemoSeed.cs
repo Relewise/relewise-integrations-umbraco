@@ -53,7 +53,7 @@ internal static class DemoSeed
                 "umbraco/Data directory aside to seed the updated examples.");
         }
 
-        await DemoCatalogue.EnsureAsync(services);
+        await DemoCatalog.EnsureAsync(services);
         await DemoLocalization.EnsureAsync(services);
         await DemoProductDetails.EnsureAsync(services);
         await DemoVariantDetails.EnsureAsync(services);
@@ -138,7 +138,7 @@ internal static class DemoSeed
             {
                 type = new ContentType(strings, -1) { Alias = alias, Name = alias, AllowedAsRoot = true };
 
-                string[] catalogueFields = alias switch
+                string[] catalogFields = alias switch
                 {
                     DocumentTypeAliases.Brand => [PropertyAliases.BrandId],
                     DocumentTypeAliases.ProductCategory => [PropertyAliases.CategoryId],
@@ -147,7 +147,7 @@ internal static class DemoSeed
                     _ => []
                 };
                 string[] properties =
-                    [PropertyAliases.Heading, PropertyAliases.BodyText, PropertyAliases.HeroImage, .. catalogueFields];
+                    [PropertyAliases.Heading, PropertyAliases.BodyText, PropertyAliases.HeroImage, .. catalogFields];
 
                 foreach (string property in properties)
                 {

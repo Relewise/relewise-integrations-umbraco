@@ -9,7 +9,7 @@ using static Relewise.Integrations.Umbraco.DemoStorefront.DemoConstants;
 
 namespace Relewise.Integrations.Umbraco.DemoStorefront.Seeding;
 
-internal static class DemoCatalogue
+internal static class DemoCatalog
 {
     public static string? CategoryForSku(string sku) =>
         Products.FirstOrDefault(product => product.Sku == sku)?.Category;

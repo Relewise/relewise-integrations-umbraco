@@ -257,9 +257,9 @@ public class DashboardConfigurationTests
             options.ConfigureSearch(search =>
             {
                 search.AddContentProvider("zAll");
-                search.AddProductProvider("catalogue");
+                search.AddProductProvider("catalog");
                 search.AddContentProvider("articles", provider => provider.DocumentTypeAliases = ["aArticle"]);
-                search.DefaultPublishedContentProviderAlias = "CATALOGUE";
+                search.DefaultPublishedContentProviderAlias = "CATALOG";
             });
         });
         ConfigurationViewModel snapshot =
@@ -272,7 +272,7 @@ public class DashboardConfigurationTests
             new[] { "aArticle", "zGuide", "product", "aaaVariant", "brand", "category", "topic" },
             snapshot.Mappings.Select(mapping => mapping.DocumentTypeAlias));
         Assert.Equal(
-            ["catalogue", "articles", "zAll"],
+            ["catalog", "articles", "zAll"],
             snapshot.SearchProviders.Select(provider => provider.Alias));
     }
 
@@ -352,7 +352,7 @@ public class DashboardConfigurationTests
             options.MapContent("article");
             options.MapContent("guide");
             options.MapContent("viewOnly", mapping => mapping.Export = false);
-            options.MapProduct("cataloguePage");
+            options.MapProduct("catalogPage");
             options.ConfigureSearch(search =>
             {
                 search.AddContentProvider(
@@ -366,13 +366,13 @@ public class DashboardConfigurationTests
                     });
                 search.AddContentProvider("articles", provider => provider.DocumentTypeAliases = ["article"]);
                 search.AddProductProvider(
-                    "catalogue",
+                    "catalog",
                     provider =>
                     {
                         provider.RequirePublishedPage = false;
-                        provider.DisplayedAtLocation = "Store catalogue";
+                        provider.DisplayedAtLocation = "Store catalog";
                     });
-                search.DefaultPublishedContentProviderAlias = "CATALOGUE";
+                search.DefaultPublishedContentProviderAlias = "CATALOG";
             });
         });
         ConfigurationViewModel snapshot =
@@ -381,7 +381,7 @@ public class DashboardConfigurationTests
                 [],
                 true);
 
-        Assert.Equal("catalogue", snapshot.DefaultPublishedContentProviderAlias);
+        Assert.Equal("catalog", snapshot.DefaultPublishedContentProviderAlias);
 
         DashboardSearchProviderViewModel allContent =
             Assert.Single(snapshot.SearchProviders, provider => provider.Alias == "allContent");
@@ -401,13 +401,13 @@ public class DashboardConfigurationTests
         Assert.False(articles.IgnoreSegments);
         Assert.False(articles.CustomRequest);
 
-        DashboardSearchProviderViewModel catalogue =
-            Assert.Single(snapshot.SearchProviders, provider => provider.Alias == "catalogue");
+        DashboardSearchProviderViewModel catalog =
+            Assert.Single(snapshot.SearchProviders, provider => provider.Alias == "catalog");
 
-        Assert.Equal(["cataloguePage"], catalogue.ResolvedDocumentTypeAliases);
-        Assert.False(catalogue.RequirePublishedPage);
-        Assert.False(catalogue.UsesFallbackLocation);
-        Assert.Equal("Store catalogue", catalogue.DisplayedAtLocation);
+        Assert.Equal(["catalogPage"], catalog.ResolvedDocumentTypeAliases);
+        Assert.False(catalog.RequirePublishedPage);
+        Assert.False(catalog.UsesFallbackLocation);
+        Assert.Equal("Store catalog", catalog.DisplayedAtLocation);
     }
 
     [Fact]

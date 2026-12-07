@@ -58,10 +58,8 @@ open the DemoStorefront folder and run `dotnet run` in its integrated terminal.
    ```
 
    Replace all placeholders with the Dataset's values. Use the complete Server URL
-   from My Relewise. Use the capital **L** in `appsettings.Local.json` on case-sensitive
-   filesystems. You can also use `local.settings.json` for personal overrides.
-   Both files are Git-ignored. For the same setting, environment variables take
-   priority, followed by `local.settings.json`, then `appsettings.Local.json`.
+   from My Relewise. Git ignores `appsettings.Local.json`. Use the capital **L** on
+   case-sensitive filesystems. Environment variables override values in this file.
 
    In production applications using the integration, store API credentials in a
    managed secret store such as Azure Key Vault and load them through configuration.
@@ -150,7 +148,7 @@ owns its publication lifecycle.
 ## Search, recommendations and tracking
 
 Search and facets use Umbraco's search abstraction with three named Relewise providers:
-`articles`, `catalogue` and `offers`. Ordinary published-content searches use `articles`.
+`articles`, `catalog` and `offers`. Ordinary published-content searches use `articles`.
 [The search guide](../../docs/search.md) covers provider configuration; the demo's
 [query code](Features/Browsing/StorefrontSearch.cs) shows Category/Brand filters, stock, currency-specific
 sale flags, price ranges, sorting and facets. The `shopPrice` query field binds to

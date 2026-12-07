@@ -7,7 +7,7 @@ using static Relewise.Integrations.Umbraco.DemoStorefront.DemoConstants;
 
 namespace Relewise.Integrations.Umbraco.DemoStorefront.Seeding;
 
-// Explicit catalogue classification: a chair is an alternative to another chair, not a camping table.
+// Explicit catalog classification: a chair is an alternative to another chair, not a camping table.
 internal static class DemoProductTypes
 {
     public static async Task EnsureAsync(IServiceProvider services)

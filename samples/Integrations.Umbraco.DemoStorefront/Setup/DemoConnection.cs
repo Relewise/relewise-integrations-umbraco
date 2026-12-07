@@ -23,7 +23,7 @@ internal static class DemoConnection
                http.RequestServices
                    .GetRequiredService<
                        ISearcherResolver>()
-                   .GetSearcher(SearchProviders.Catalogue) != null;
+                   .GetSearcher(SearchProviders.Catalog) != null;
     }
 
     public static StorefrontResponse Unavailable(HttpContext http, bool json)

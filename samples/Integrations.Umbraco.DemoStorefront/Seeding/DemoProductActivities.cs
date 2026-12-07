@@ -67,7 +67,7 @@ internal static class DemoProductActivities
 
         foreach (IContent product in nodes.Where(node => node.ContentType.Alias == DocumentTypeAliases.Product))
         {
-            string? category = DemoCatalogue.CategoryForSku(product.GetValue<string>(PropertyAliases.Sku) ?? "");
+            string? category = DemoCatalog.CategoryForSku(product.GetValue<string>(PropertyAliases.Sku) ?? "");
             if (category == null || !product.Published || product.Edited ||
                 !product.AvailableCultures.All(culture => product.PublishedCultures.Contains(culture)) ||
                 product.GetValue(PropertyAliases.Activities) != null)
