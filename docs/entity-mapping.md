@@ -150,7 +150,7 @@ are obsolete, remain functional through compatibility adapters, and are schedule
 for removal in the next major release of `Relewise.Integrations.Umbraco`. Legacy Content mappers retain their returned
 update/ID behavior; migrate identity into `IdFromProperty` to align references and tracking.
 
-## Contributing to an existing catalogue
+## Contributing to an existing catalog
 
 ```csharp
 options.MapProduct("productEditorialPage", mapping =>

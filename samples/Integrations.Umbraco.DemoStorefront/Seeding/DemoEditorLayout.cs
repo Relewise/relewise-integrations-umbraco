@@ -36,12 +36,12 @@ internal static class DemoEditorLayout
                 new Field(PropertyAliases.Score, "Editorial score", "A number for this language used in search."))),
         new(DocumentTypeAliases.Guide, "Field guide", "icon-book", "Practical advice for a trip outdoors.", Page),
         new(DocumentTypeAliases.Brand, "Brand", "icon-tag", "A brand landing page.",
-            Page, new Tab("catalogue", "Catalogue", BrandId)),
+            Page, new Tab("catalogue", "Catalog", BrandId)),
         new(DocumentTypeAliases.ProductCategory, "Product category", "icon-folder", "A collection of products.",
-            Page, new Tab("catalogue", "Catalogue", CategoryId)),
+            Page, new Tab("catalogue", "Catalog", CategoryId)),
         new(DocumentTypeAliases.Product, "Product", "icon-box", "A product with prices, availability and options.",
             Page,
-            new Tab("catalogue", "Catalogue",
+            new Tab("catalogue", "Catalog",
                 Sku, new Field(PropertyAliases.Brand, "Brand", "Select the brand that makes this product."),
                 new Field(PropertyAliases.ExtraCategories, "Additional categories", "The parent is already included."),
                 new Field(PropertyAliases.ProductType, "Product type"),
@@ -76,7 +76,7 @@ internal static class DemoEditorLayout
                 SetTab(type, layout.Tabs[index], index);
             }
 
-            // Older installs put catalogue fields on every page. Keep their values off the main editing tab.
+            // Older installs put catalog fields on every page. Keep their values off the main editing tab.
             Field[] unused = [.. new[] { Sku, BrandId, CategoryId, Color }
                 .Where(field => type.NoGroupPropertyTypes.Any(property => property.Alias == field.Alias))];
             SetTab(type, new Tab("additional", "Additional fields", unused), layout.Tabs.Length);
@@ -112,6 +112,7 @@ internal static class DemoEditorLayout
                 tab.SortOrder = order;
             }
 
+            tab.Name = layout.Name;
             if (tab.PropertyTypes?.Contains(property) != true)
             {
                 type.MovePropertyType(property.Alias, layout.Alias);

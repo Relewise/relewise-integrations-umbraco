@@ -25,7 +25,7 @@ internal static class DemoSetup
         {
             throw new InvalidOperationException(
                 "Configure a valid DatasetId, ApiKey and absolute HTTP or HTTPS ServerUrl " +
-                "together in appsettings.local.json.");
+                "together in the Relewise configuration section.");
         }
 
         return true;

@@ -44,7 +44,7 @@ open the DemoStorefront folder and run `dotnet run` in its integrated terminal.
    behavioral events. In My Relewise, obtain its **Dataset ID**, **API Key** and
    **Server URL**. The key must permit entity updates and administrative actions,
    entity reads, search and predictions, recommendations and behavioral tracking.
-2. Create `appsettings.local.json` in the current DemoStorefront directory
+2. Create `appsettings.Local.json` in the current DemoStorefront directory
    (`samples/Integrations.Umbraco.DemoStorefront`):
 
    ```json
@@ -58,8 +58,10 @@ open the DemoStorefront folder and run `dotnet run` in its integrated terminal.
    ```
 
    Replace all placeholders with the Dataset's values. Use the complete Server URL
-   from My Relewise. The repository's `.gitignore` excludes this file from Git. Existing installs can keep using
-   `local.settings.json`. If both files define a setting, `appsettings.local.json` takes precedence.
+   from My Relewise. Use the capital **L** in `appsettings.Local.json` on case-sensitive
+   filesystems. You can also use `local.settings.json` for personal overrides.
+   Both files are Git-ignored. For the same setting, environment variables take
+   priority, followed by `local.settings.json`, then `appsettings.Local.json`.
 
    In production applications using the integration, store API credentials in a
    managed secret store such as Azure Key Vault and load them through configuration.
@@ -83,11 +85,11 @@ open the DemoStorefront folder and run `dotnet run` in its integrated terminal.
 
 For backoffice editing, open `/umbraco`. The default account is `demo@example.invalid`;
 [DemoSetup.cs](Setup/DemoSetup.cs) defines its generated local password. To use your own
-account, set Umbraco's unattended installation credentials in `appsettings.local.json`
+account, set Umbraco's unattended installation credentials in `appsettings.Local.json`
 **before first startup**.
 
 Open **Fieldwork storefront** to edit the home page heading, introduction and image.
-Open a product under **Fieldwork equipment** to edit its page, catalogue details,
+Open a product under **Fieldwork equipment** to edit its page, catalog details,
 prices and variants. Price entries pair a currency with an amount.
 
 Database, indexes, logs and credentials are ignored by Git. Stop the site before
@@ -128,7 +130,7 @@ contributed field with `FromIndexField()`.
 The editable Product Activities multi-select contains Hiking, Camping and Travel choices;
 its selected values map to a `StringList` that stays a list when only one activity is selected.
 See [DemoProductActivities.cs](Seeding/DemoProductActivities.cs) for the seeded values.
-Defaults follow the seed catalogue's categories. They are added when the property is first
+Defaults follow the seed catalog's categories. They are added when the property is first
 introduced and when new demo Products are created; subsequent starts preserve edited or
 cleared selections. Only known seed Products are backfilled, leaving drafts and custom Products alone.
 Prices still use a published Block List converter, while nested editorial blocks retain

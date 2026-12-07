@@ -1,7 +1,7 @@
 # Relewise.Integrations.Umbraco [![GitHub license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE) [![NuGet version](https://img.shields.io/nuget/v/Relewise.Integrations.Umbraco)](https://www.nuget.org/packages/Relewise.Integrations.Umbraco) [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/Relewise/relewise-integrations-umbraco/pulls)
 
 Connect Umbraco to Relewise for search, recommendations and personalization. Export
-published content, map your catalogue entities, and track page views using the same
+published content, map your catalog entities, and track page views using the same
 entity and visitor identifiers throughout your integration.
 
 ## Features
@@ -85,7 +85,7 @@ builder.CreateUmbracoBuilder()
 Use explicit field mappings, custom converters or an entity mapper when you need
 control over the exported values. The [entity mapping guide](docs/entity-mapping.md)
 also covers Products, child Variants, Brands, Categories and contributing fields to
-an existing commerce catalogue.
+an existing commerce catalog.
 
 Publication changes keep mapped entities synchronized. The Relewise backoffice
 dashboard provides a full export when you need to ingest existing content or

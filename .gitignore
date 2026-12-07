@@ -349,7 +349,7 @@ MigrationBackup/
 # Ionide (cross platform F# VS Code tools) working folder
 .ionide/
 
-appsettings.local.json
+appsettings.[Ll]ocal.json
 local.settings.json
 
 .vite/
