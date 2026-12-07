@@ -33,14 +33,14 @@ public class DemoProductActivitiesTests
         string first,
         string? second)
     {
-        string[] activities = DemoProductActivities.ForCategory(DemoCatalogue.CategoryForSku(sku)!);
+        string[] activities = DemoProductActivities.ForCategory(DemoCatalog.CategoryForSku(sku)!);
         string[] expected = second == null ? [first] : [first, second];
         Assert.Equal(expected, activities);
     }
 
     [Fact]
-    public void AUserProductWithADemoLikeSkuIsNotPartOfTheSeedCatalogue()
+    public void AUserProductWithADemoLikeSkuIsNotPartOfTheSeedCatalog()
     {
-        Assert.Null(DemoCatalogue.CategoryForSku("FIELDWORK-USER-CREATED"));
+        Assert.Null(DemoCatalog.CategoryForSku("FIELDWORK-USER-CREATED"));
     }
 }

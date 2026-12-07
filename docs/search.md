@@ -48,7 +48,7 @@ builder.CreateUmbracoBuilder()
                 provider.DocumentTypeAliases = ["article"]; // Optional Content-only selection.
                 provider.DisplayedAtLocation = "Site search"; // Stable analytics/merchandising label.
             });
-            search.AddProductProvider("catalogue", provider =>
+            search.AddProductProvider("catalog", provider =>
             {
                 provider.ConfigureRequest((request, context) =>
                 {
@@ -83,7 +83,7 @@ opt out when its caller handles results without a published Umbraco page:
 ```csharp
 options.ConfigureSearch(search =>
 {
-    search.AddProductProvider("commerceCatalogue", provider =>
+    search.AddProductProvider("commerceCatalog", provider =>
     {
         provider.RequirePublishedPage = false; // Include mapped Products whose Umbraco page is unavailable.
     });
@@ -318,7 +318,7 @@ replace the parameterless `ConfigureSearch()` call above with:
 ```csharp
 options.ConfigureSearch(search =>
 {
-    search.AddProductProvider("catalogue", provider =>
+    search.AddProductProvider("catalog", provider =>
     {
         provider.MapData<double>("stock"); // Query field and exported numeric Data key are both stock.
     });
@@ -351,7 +351,7 @@ Bind a decimal query field to the Product's built-in `SalesPrice`:
 ```csharp
 options.ConfigureSearch(search =>
 {
-    search.AddProductProvider("catalogue", provider =>
+    search.AddProductProvider("catalog", provider =>
     {
         provider.Map(product => product.SalesPrice, "price"); // Query field for native Product prices, not a Data key.
         provider.ConfigureRequest((request, context) =>
@@ -390,7 +390,7 @@ mappers, or a different query-field name:
 ```csharp
 options.ConfigureSearch(search =>
 {
-    search.AddProductProvider("catalogue", provider =>
+    search.AddProductProvider("catalog", provider =>
     {
         provider.Map(product => product.DisplayName, "name"); // Native name sorting.
         provider.Map(product => product.CategoryPaths, "category"); // Canonical Category IDs anywhere in the paths.
@@ -456,7 +456,7 @@ Umbraco 19 namespaces under `Umbraco.Cms.Core.Search`.
 Inject `Umbraco.Cms.Core.Search.ISearcherResolver`:
 
 ```csharp
-const string providerAlias = "catalogue";
+const string providerAlias = "catalog";
 var searcher = searcherResolver.GetSearcher(providerAlias)
     ?? throw new InvalidOperationException("Search provider is not registered.");
 var result = await searcher.SearchAsync(providerAlias, "daypack", culture: "en-US", skip: 0, take: 10);

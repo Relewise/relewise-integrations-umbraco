@@ -98,7 +98,7 @@ public class IndexMetadataServiceTests
                         provider.DocumentTypeAliases = ["article"];
                         provider.ConfigureRequest((_, _) => throw new InvalidOperationException("Must not run"));
                     });
-                search.AddProductProvider("catalogue");
+                search.AddProductProvider("catalog");
             });
         });
 
@@ -106,7 +106,7 @@ public class IndexMetadataServiceTests
             .ReturnsAsync(new ProductDetailsCollectionResponse([], 92));
 
         IndexMetadata articles = await fixture.Metadata.GetMetadataAsync("ARTICLES");
-        IndexMetadata products = await fixture.Metadata.GetMetadataAsync("catalogue");
+        IndexMetadata products = await fixture.Metadata.GetMetadataAsync("catalog");
         string query = JsonConvert.SerializeObject(fixture.Reader.Invocations[0].Arguments[0]);
 
         Assert.Equal(HealthStatus.Healthy, articles.HealthStatus);

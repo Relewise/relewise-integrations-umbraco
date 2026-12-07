@@ -226,7 +226,7 @@ public class MappedEntitySearchTests
                 options.ConfigureSearch(search =>
                 {
                     search.AddProductProvider(
-                        "catalogue",
+                        "catalog",
                         provider =>
                         {
                             if (requirePublishedPage.HasValue)
@@ -269,7 +269,7 @@ public class MappedEntitySearchTests
         accessor.HttpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
 
         User expected = await scope.ServiceProvider.GetRequiredService<IRelewiseUserLocator>().GetUserAsync();
-        string alias = product ? "catalogue" : SearchConstants.IndexAliases.PublishedContent;
+        string alias = product ? "catalog" : SearchConstants.IndexAliases.PublishedContent;
 
         try
         {
@@ -335,7 +335,7 @@ public class MappedEntitySearchTests
         Assert.All(
             sent,
             request => Assert.Equal(
-                displayedAtLocation ?? (product ? "Umbraco search: catalogue" : "Umbraco search: articles"),
+                displayedAtLocation ?? (product ? "Umbraco search: catalog" : "Umbraco search: articles"),
                 request.DisplayedAtLocation));
     }
 

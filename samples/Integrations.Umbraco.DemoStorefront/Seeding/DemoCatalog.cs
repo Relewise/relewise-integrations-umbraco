@@ -9,7 +9,7 @@ using static Relewise.Integrations.Umbraco.DemoStorefront.DemoConstants;
 
 namespace Relewise.Integrations.Umbraco.DemoStorefront.Seeding;
 
-internal static class DemoCatalogue
+internal static class DemoCatalog
 {
     public static string? CategoryForSku(string sku) =>
         Products.FirstOrDefault(product => product.Sku == sku)?.Category;
@@ -66,7 +66,7 @@ internal static class DemoCatalogue
 
             if (!content.Publish(node, ["*"]).Success)
             {
-                throw new InvalidOperationException($"Failed publishing catalogue item '{node.Name}'.");
+                throw new InvalidOperationException($"Failed publishing catalog item '{node.Name}'.");
             }
 
             if (nodes.All(existing => existing.Key != node.Key))

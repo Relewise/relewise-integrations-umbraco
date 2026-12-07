@@ -224,7 +224,7 @@ public class ExportSystemRegistrationTests
                 {
                     search.AddContentProvider("articles");
                     if (mode == 3)
-                        search.AddProductProvider("catalogue");
+                        search.AddProductProvider("catalog");
                 });
             }
 
@@ -250,7 +250,7 @@ public class ExportSystemRegistrationTests
         IndexOptions indexes = provider.GetRequiredService<IOptions<IndexOptions>>().Value;
         Assert.Equal(mode > 0, indexes.GetIndexRegistration(SearchExportOperations.IndexAlias) != null);
         Assert.Equal(mode >= 2, indexes.GetIndexRegistration("articles") != null);
-        Assert.Equal(mode == 3, indexes.GetIndexRegistration("catalogue") != null);
+        Assert.Equal(mode == 3, indexes.GetIndexRegistration("catalog") != null);
         Assert.Equal(1, calls);
     }
 

@@ -57,7 +57,7 @@ internal static class StorefrontListing
             !offersPage && request.Query["type"].FirstOrDefault() == "article" ? "article" : "product";
         string alias = offersPage
             ? SearchProviders.Offers
-            : requestedType == "article" ? SearchProviders.Articles : SearchProviders.Catalogue;
+            : requestedType == "article" ? SearchProviders.Articles : SearchProviders.Catalog;
         bool offers = offersPage;
 
         string? query = request.Query["q"];

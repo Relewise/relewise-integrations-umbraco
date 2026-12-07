@@ -100,7 +100,8 @@ internal static class DemoLocalization
                          ]),
                      (
                          DocumentTypeAliases.ProductCategory,
-                         [DocumentTypeAliases.ProductCategory, DocumentTypeAliases.Product]),
+                         [DocumentTypeAliases.ProductCategory, DocumentTypeAliases.Folder, DocumentTypeAliases.Product]),
+                     (DocumentTypeAliases.Article, [DocumentTypeAliases.Guide]),
                      (DocumentTypeAliases.Product, [DocumentTypeAliases.ProductVariant])
                  })
         {

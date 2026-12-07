@@ -67,7 +67,7 @@ internal static class DemoDictionary
             "filtre, tilbud, kurv og bestilling kræver en Relewise-forbindelse."),
         ("ContentPreview",
             "A small selection of published CMS pages. Connect Relewise to search and filter the " +
-            "complete catalogue.",
+            "complete catalog.",
             "Et lille udvalg af publicerede CMS-sider. Tilslut Relewise for at søge og filtrere i " +
             "hele kataloget."),
         ("SearchDisabled", "Search not enabled", "Søgning er ikke aktiveret"),

@@ -22,7 +22,7 @@ internal static class Program
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-        builder.Configuration.AddJsonFile("local.settings.json", true, false);
+        builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false);
         builder.Configuration.AddEnvironmentVariables();
 
         builder.Host.UseDefaultServiceProvider(options =>

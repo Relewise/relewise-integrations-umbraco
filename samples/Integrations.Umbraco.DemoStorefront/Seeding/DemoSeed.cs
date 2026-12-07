@@ -26,50 +26,41 @@ internal static class DemoSeed
 
         var contentTypes = services.GetRequiredService<IContentTypeService>();
 
-        if (contentTypes.Get(DocumentTypeAliases.Product) != null)
+        if (contentTypes.Get(DocumentTypeAliases.Product) == null)
         {
-            if (contentTypes.Get("currencyPrice") == null)
-            {
-                throw new InvalidOperationException(
-                    "This demo database uses an earlier schema. Stop the site and move its ignored " +
-                    "umbraco/Data directory aside to seed the updated examples.");
-            }
-
-            await DemoCatalogue.EnsureAsync(services);
-            await DemoLocalization.EnsureAsync(services);
-            await DemoProductDetails.EnsureAsync(services);
-            await DemoVariantDetails.EnsureAsync(services);
-            DemoEditorial.Ensure(services);
-            await DemoProductTypes.EnsureAsync(services);
-            await DemoProductActivities.EnsureAsync(services);
-
-            return;
+            await Prepare(
+                contentTypes,
+                services.GetRequiredService<IDataTypeService>(),
+                services.GetRequiredService<ITemplateService>(),
+                services.GetRequiredService<IShortStringHelper>(),
+                services.GetRequiredService<IWebHostEnvironment>(),
+                services.GetRequiredService<PropertyEditorCollection>(),
+                services.GetRequiredService<IConfigurationEditorJsonSerializer>(),
+                services.GetRequiredService<ILanguageService>()
+            );
+            await Run(
+                services.GetRequiredService<IContentService>(),
+                contentTypes,
+                services.GetRequiredService<IScopeProvider>(),
+                services.GetRequiredService<IDomainService>(),
+                services.GetRequiredService<IConfiguration>()
+            );
+        }
+        else if (contentTypes.Get("currencyPrice") == null)
+        {
+            throw new InvalidOperationException(
+                "This demo database uses an earlier schema. Stop the site and move its ignored " +
+                "umbraco/Data directory aside to seed the updated examples.");
         }
 
-        await Prepare(
-            services.GetRequiredService<IContentTypeService>(),
-            services.GetRequiredService<IDataTypeService>(),
-            services.GetRequiredService<ITemplateService>(),
-            services.GetRequiredService<IShortStringHelper>(),
-            services.GetRequiredService<IWebHostEnvironment>(),
-            services.GetRequiredService<PropertyEditorCollection>(),
-            services.GetRequiredService<IConfigurationEditorJsonSerializer>(),
-            services.GetRequiredService<ILanguageService>()
-        );
-        await Run(
-            services.GetRequiredService<IContentService>(),
-            services.GetRequiredService<IContentTypeService>(),
-            services.GetRequiredService<IScopeProvider>(),
-            services.GetRequiredService<IDomainService>(),
-            services.GetRequiredService<IConfiguration>()
-        );
-        await DemoCatalogue.EnsureAsync(services);
+        await DemoCatalog.EnsureAsync(services);
         await DemoLocalization.EnsureAsync(services);
         await DemoProductDetails.EnsureAsync(services);
         await DemoVariantDetails.EnsureAsync(services);
         DemoEditorial.Ensure(services);
         await DemoProductTypes.EnsureAsync(services);
         await DemoProductActivities.EnsureAsync(services);
+        await DemoEditorLayout.ApplyAsync(contentTypes);
     }
 
     private static async Task Prepare(
@@ -92,7 +83,7 @@ internal static class DemoSeed
             await languages.CreateAsync(new Language("da-DK", "Danish"), Constants.Security.SuperUserKey);
         }
 
-        IDataType? categories = available.FirstOrDefault(type => type.Name == "RFC category references");
+        IDataType? categories = available.FirstOrDefault(type => type.Name == "Additional product categories");
 
         if (categories == null)
         {
@@ -100,7 +91,7 @@ internal static class DemoSeed
                 editors.Single(editor => editor.Alias == "Umbraco.DocumentPicker.Multiple"),
                 serializer)
             {
-                Name = "RFC category references",
+                Name = "Additional product categories",
                 EditorUiAlias = "Umb.PropertyEditorUi.DocumentPicker.Multiple"
             };
             await dataTypes.CreateAsync(categories, Constants.Security.SuperUserKey);
@@ -147,16 +138,18 @@ internal static class DemoSeed
             {
                 type = new ContentType(strings, -1) { Alias = alias, Name = alias, AllowedAsRoot = true };
 
-                foreach (string property in new[]
-                             {
-                                 PropertyAliases.Heading,
-                                 PropertyAliases.BodyText,
-                                 PropertyAliases.HeroImage,
-                                 PropertyAliases.Sku,
-                                 PropertyAliases.CategoryId,
-                                 PropertyAliases.BrandId,
-                                 PropertyAliases.Color
-                             })
+                string[] catalogFields = alias switch
+                {
+                    DocumentTypeAliases.Brand => [PropertyAliases.BrandId],
+                    DocumentTypeAliases.ProductCategory => [PropertyAliases.CategoryId],
+                    DocumentTypeAliases.Product => [PropertyAliases.Sku],
+                    DocumentTypeAliases.ProductVariant => [PropertyAliases.Sku, PropertyAliases.Color],
+                    _ => []
+                };
+                string[] properties =
+                    [PropertyAliases.Heading, PropertyAliases.BodyText, PropertyAliases.HeroImage, .. catalogFields];
+
+                foreach (string property in properties)
                 {
                     type.AddPropertyType(new PropertyType(strings, text, property) { Name = property });
                 }

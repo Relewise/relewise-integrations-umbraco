@@ -45,7 +45,7 @@ A full export disables previously exported entities that are no longer published
 the mapping permits Umbraco to manage their availability. The dashboard's permanent-deletion
 option deletes missing entities instead; it does not clear omitted fields from retained entities.
 Review the configured entity types, Document Types and
-[administrative-action policies](entity-mapping.md#contributing-to-an-existing-catalogue) before using it,
+[administrative-action policies](entity-mapping.md#contributing-to-an-existing-catalog) before using it,
 especially in a shared Dataset.
 
 Mappings using `AdministrativeActionPolicy.None()` preserve the entity's enabled/disabled state

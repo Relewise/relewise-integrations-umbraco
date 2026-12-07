@@ -163,7 +163,7 @@ internal static class DemoConfiguration
                         request.Currency = new Currency(context.Services.GetRequiredService<DemoMarket>().Currency);
                     });
                 });
-            search.AddProductProvider(SearchProviders.Catalogue, ConfigureProductSearch);
+            search.AddProductProvider(SearchProviders.Catalog, ConfigureProductSearch);
             search.AddProductProvider(
                 SearchProviders.Offers,
                 provider =>

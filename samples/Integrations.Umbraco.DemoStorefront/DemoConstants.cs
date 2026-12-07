@@ -79,7 +79,7 @@ internal static class DemoConstants
     public static class SearchProviders
     {
         public const string Articles = "articles";
-        public const string Catalogue = "catalogue";
+        public const string Catalog = "catalog";
         public const string Offers = "offers";
     }
 
