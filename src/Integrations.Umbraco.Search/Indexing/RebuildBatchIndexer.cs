@@ -5,13 +5,11 @@ using System.Threading.Tasks;
 using Relewise.Integrations.Umbraco.Indexing;
 using Umbraco.Cms.Core.Models;
 #if !UMBRACO_SEARCH_ADDON
-using Umbraco.Cms.Core.Search;
 using Umbraco.Cms.Core.Search.Indexing;
 #endif
 using Umbraco.Cms.Core.Services.Navigation;
 #if UMBRACO_SEARCH_ADDON
 using Umbraco.Cms.Search.Core.Models.Indexing;
-using Umbraco.Cms.Search.Core.Services;
 #endif
 
 namespace Relewise.Integrations.Umbraco.Search.Indexing;
@@ -20,7 +18,7 @@ internal sealed class RebuildBatchIndexer(
     IDocumentNavigationQueryService navigation,
     Func<ExportSourceBatch, CancellationToken, Task> write,
     bool captureFields,
-    CancellationToken token) : IIndexer
+    CancellationToken exportToken) : SearchIndexer(exportToken)
 {
     public RebuildBatchIndexer(
         IDocumentNavigationQueryService navigation,
@@ -35,13 +33,14 @@ internal sealed class RebuildBatchIndexer(
 
     public IReadOnlyCollection<Guid> Removed => _removed;
 
-    public async Task AddOrUpdateAsync(
+    public override async Task AddOrUpdateAsync(
         string indexAlias,
         Guid id,
         UmbracoObjectTypes objectType,
         IEnumerable<Variation> variations,
         IEnumerable<IndexField> fields,
-        ContentProtection? protection)
+        ContentProtection? protection,
+        CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         _removed.Remove(id);
@@ -50,11 +49,11 @@ internal sealed class RebuildBatchIndexer(
 
         if (_batch.Documents.Count >= BatchSize)
         {
-            await FlushAsync();
+            await FlushAsync(token);
         }
     }
 
-    public Task DeleteAsync(string indexAlias, IEnumerable<Guid> ids)
+    public override Task DeleteAsync(string indexAlias, IEnumerable<Guid> ids, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
 
@@ -79,19 +78,21 @@ internal sealed class RebuildBatchIndexer(
         return Task.CompletedTask;
     }
 
-    public async Task FlushAsync()
+    public Task FlushAsync() => FlushAsync(ExportToken);
+
+    private async Task FlushAsync(CancellationToken token)
     {
+        ExportToken.ThrowIfCancellationRequested();
         token.ThrowIfCancellationRequested();
         if (_batch.Documents.Count == 0)
             return;
 
         ExportSourceBatch batch = _batch;
         _batch = new ExportSourceBatch();
-        await write(batch, token);
+        // An indexing callback can be cancelled independently of the enclosing rebuild.
+        using CancellationTokenSource? linked = token.CanBeCanceled && ExportToken.CanBeCanceled && token != ExportToken
+            ? CancellationTokenSource.CreateLinkedTokenSource(token, ExportToken)
+            : null;
+        await write(batch, linked?.Token ?? (token.CanBeCanceled ? token : ExportToken));
     }
-
-    public Task ResetAsync(string indexAlias) => Task.CompletedTask;
-
-    public Task<IndexMetadata> GetMetadataAsync(string indexAlias) =>
-        Task.FromResult(new IndexMetadata(0, HealthStatus.Empty, "Relewise"));
 }

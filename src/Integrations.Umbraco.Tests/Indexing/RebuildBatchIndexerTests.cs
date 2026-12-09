@@ -59,7 +59,7 @@ public class RebuildBatchIndexerTests
         await AddAsync(indexer, child);
         await AddAsync(indexer, grandchild);
         await indexer.FlushAsync();
-        await indexer.DeleteAsync("mapped", [parent]);
+        await indexer.DeleteAsync("mapped", [parent], default);
         await AddAsync(indexer, child);
         await indexer.FlushAsync();
         Assert.Equal(new[] { parent, grandchild }.Order(), indexer.Removed.Order());
@@ -83,6 +83,34 @@ public class RebuildBatchIndexerTests
         Assert.Equal(0, writes);
     }
 
+#if !UMBRACO_SEARCH_ADDON
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CallbackOrRebuildCancellationStopsAFullBatchInFlight(bool cancelCallback)
+    {
+        using var callback = new CancellationTokenSource();
+        using var rebuild = new CancellationTokenSource();
+        var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var indexer = new RebuildBatchIndexer(Mock.Of<IDocumentNavigationQueryService>(), async (_, token) =>
+        {
+            writing.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        }, rebuild.Token);
+
+        for (var i = 0; i < 99; i++)
+        {
+            await AddAsync(indexer, Guid.NewGuid());
+        }
+
+        Task pending = indexer.AddOrUpdateAsync(
+            "mapped", Guid.NewGuid(), UmbracoObjectTypes.Document, [], [], protection: null, callback.Token);
+        await writing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await (cancelCallback ? callback : rebuild).CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+    }
+#endif
+
     private static Task AddAsync(RebuildBatchIndexer indexer, Guid key)
     {
         return indexer.AddOrUpdateAsync(
@@ -91,6 +119,6 @@ public class RebuildBatchIndexerTests
             UmbracoObjectTypes.Document,
             [new Variation("en-US", null)],
             [],
-            protection: null);
+            protection: null, token: default);
     }
 }

@@ -116,8 +116,26 @@ public class MappedEntitySearchTests
         Guid principal = authenticated ? Guid.NewGuid() : Guid.Empty, group = Guid.NewGuid();
         AccessContext access = bypass ? AccessContext.BypassProtection() : new AccessContext(principal, [group]);
 
-        await root.GetRequiredService<MappedEntitySearcher>()
-            .SearchAsync("profile", culture: "DA-dk", accessContext: access);
+        var searcher = root.GetRequiredService<MappedEntitySearcher>();
+#if UMBRACO_SEARCH_ADDON
+        await searcher.SearchAsync("profile", culture: "DA-dk", accessContext: access);
+#else
+        using var cancellation = new CancellationTokenSource();
+        CancellationToken token = cancellation.Token;
+        await searcher.SearchAsync("profile", culture: "DA-dk", accessContext: access, cancellationToken: token);
+        if (product)
+        {
+            sdk.Verify(client => client.SearchAsync(It.IsAny<ProductSearchRequest>(), token), Times.Once);
+        }
+        else
+        {
+            sdk.Verify(client => client.SearchAsync(It.IsAny<ContentSearchRequest>(), token), Times.Once);
+        }
+
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            searcher.SearchAsync("profile", cancellationToken: token));
+#endif
 
         string json = JsonConvert.SerializeObject(sent);
 

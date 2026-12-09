@@ -27,7 +27,7 @@ internal sealed class UmbracoSearchExportSource(
         token.ThrowIfCancellationRequested();
 
         var batch = new ExportSourceBatch();
-        var collector = new IndexingKeyCollector(batch, navigation, CaptureFields);
+        var collector = new IndexingKeyCollector(batch, navigation, CaptureFields, token);
 
         await strategy.HandleAsync(
             [new ContentIndexInfo(SearchExportOperations.IndexAlias, [UmbracoObjectTypes.Document], collector)],

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Relewise.Integrations.Umbraco.Indexing;
 using Umbraco.Cms.Core.Models;
@@ -14,37 +15,36 @@ namespace Relewise.Integrations.Umbraco.Search.Indexing;
 
 internal sealed class MappedEntityIndexer(
     UmbracoSearchExportSystem indexing,
-    IndexMetadataService metadata) : IRelewiseIndexer
+    IndexMetadataService metadata) : SearchIndexer, IRelewiseIndexer
 {
-    public Task AddOrUpdateAsync(
+    public override Task AddOrUpdateAsync(
         string indexAlias,
         Guid id,
         UmbracoObjectTypes objectType,
         IEnumerable<Variation> variations,
         IEnumerable<IndexField> fields,
-        ContentProtection? protection)
+        ContentProtection? protection,
+        CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var batch = new ExportSourceBatch();
         batch.Keys.Add(id);
         batch.Documents[id] = IndexingKeyCollector.CreateDocument(variations, protection, fields);
-        return indexing.ApplyDocumentsAsync(batch, token: default);
+        return indexing.ApplyDocumentsAsync(batch, token);
     }
 
-    public Task DeleteAsync(string indexAlias, IEnumerable<Guid> ids)
+    public override Task DeleteAsync(string indexAlias, IEnumerable<Guid> ids, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var batch = new ExportSourceBatch();
         batch.Keys.UnionWith(ids);
-        return indexing.ApplyDocumentsAsync(batch, token: default);
+        return indexing.ApplyDocumentsAsync(batch, token);
     }
 
-    // Rebuild reconciliation belongs to the strategy, not a destructive reset of the remote Dataset.
-    public Task ResetAsync(string indexAlias)
+    public override Task<IndexMetadata> GetMetadataAsync(string indexAlias, CancellationToken token)
     {
-        return Task.CompletedTask;
-    }
-
-    public Task<IndexMetadata> GetMetadataAsync(string indexAlias)
-    {
-        return metadata.GetMetadataAsync(indexAlias);
+        token.ThrowIfCancellationRequested();
+        // Each caller can stop waiting without cancelling the shared metadata read.
+        return metadata.GetMetadataAsync(indexAlias).WaitAsync(token);
     }
 }

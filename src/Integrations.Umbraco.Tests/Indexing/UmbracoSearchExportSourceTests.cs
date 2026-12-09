@@ -29,12 +29,12 @@ public class UmbracoSearchExportSourceTests
         async Task Collect(ContentIndexInfo index)
         {
             await index.Indexer.AddOrUpdateAsync(
-                index.IndexAlias, child, UmbracoObjectTypes.Document, [new Variation("da-DK", null)], [], null);
+                index.IndexAlias, child, UmbracoObjectTypes.Document, [new Variation("da-DK", null)], [], null, default);
             await index.Indexer.AddOrUpdateAsync(
-                index.IndexAlias, grandchild, UmbracoObjectTypes.Document, [new Variation("da-DK", null)], [], null);
-            await index.Indexer.DeleteAsync(index.IndexAlias, [parent]);
+                index.IndexAlias, grandchild, UmbracoObjectTypes.Document, [new Variation("da-DK", null)], [], null, default);
+            await index.Indexer.DeleteAsync(index.IndexAlias, [parent], default);
             await index.Indexer.AddOrUpdateAsync(
-                index.IndexAlias, child, UmbracoObjectTypes.Document, [new Variation("en-US", null)], [], null);
+                index.IndexAlias, child, UmbracoObjectTypes.Document, [new Variation("en-US", null)], [], null, default);
         }
 
         strategy.Setup(value => value.HandleAsync(
@@ -122,15 +122,15 @@ public class UmbracoSearchExportSourceTests
                 UmbracoObjectTypes.Document,
                 [new Variation("en-US", null)],
                 [],
-                null);
-            await index.Indexer.DeleteAsync(index.IndexAlias, [removed]);
+                null, default);
+            await index.Indexer.DeleteAsync(index.IndexAlias, [removed], default);
             await index.Indexer.AddOrUpdateAsync(
                 index.IndexAlias,
                 key,
                 UmbracoObjectTypes.Document,
                 [new Variation(null, null), new Variation("da-DK", null), new Variation("en-US", "vip")],
                 [],
-                new ContentProtection([group]));
+                new ContentProtection([group]), default);
         }
 
         if (rebuild)
@@ -201,7 +201,7 @@ public class UmbracoSearchExportSourceTests
                 token.ThrowIfCancellationRequested();
                 if (attempt++ == 0)
                 {
-                    await index.Indexer.DeleteAsync(index.IndexAlias, [key]);
+                    await index.Indexer.DeleteAsync(index.IndexAlias, [key], default);
                     throw new InvalidOperationException("Discovery failed");
                 }
             });
@@ -229,7 +229,7 @@ public class UmbracoSearchExportSourceTests
                     UmbracoObjectTypes.Document,
                     [new Variation("en-US", null)],
                     [],
-                    protection: null);
+                    protection: null, default);
                 token.ThrowIfCancellationRequested();
                 collected.SetResult();
                 await release.Task;
@@ -271,7 +271,7 @@ public class UmbracoSearchExportSourceTests
                         UmbracoObjectTypes.Document,
                         [new Variation("en-US", null)],
                         [],
-                        protection: null);
+                        protection: null, default);
                 }
             });
         var source = new UmbracoSearchExportSource(strategy.Object, Mock.Of<IDocumentNavigationQueryService>());

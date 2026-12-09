@@ -74,8 +74,24 @@ internal sealed class MappedEntitySearcher(
         AccessContext? accessContext = null,
         int skip = 0,
         int take = 10,
+#if UMBRACO_SEARCH_ADDON
         int maxSuggestions = 0)
+#else
+        int maxSuggestions = 0,
+        CancellationToken cancellationToken = default)
+#endif
     {
+        CancellationToken requestAborted = http.HttpContext?.RequestAborted ?? CancellationToken.None;
+#if UMBRACO_SEARCH_ADDON
+        CancellationToken token = requestAborted;
+#else
+        using CancellationTokenSource? linked = requestAborted.CanBeCanceled && cancellationToken.CanBeCanceled &&
+            requestAborted != cancellationToken
+            ? CancellationTokenSource.CreateLinkedTokenSource(requestAborted, cancellationToken)
+            : null;
+        CancellationToken token = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : requestAborted);
+#endif
+        token.ThrowIfCancellationRequested();
         query = string.IsNullOrWhiteSpace(query) ? null : query;
         culture = string.IsNullOrWhiteSpace(culture) ? null : culture;
         segment = string.IsNullOrWhiteSpace(segment) ? null : segment;
@@ -227,7 +243,6 @@ internal sealed class MappedEntitySearcher(
         }
 
         SearchRequest? predictionSource = null;
-        CancellationToken cancellation = http.HttpContext?.RequestAborted ?? CancellationToken.None;
 
         async Task<ContentSearchResponse> Execute(ContentSearchRequest source)
         {
@@ -282,7 +297,7 @@ internal sealed class MappedEntitySearcher(
 
                 predictionSource ??= outgoing;
 
-                return await client.SearchAsync(outgoing, cancellation);
+                return await client.SearchAsync(outgoing, token);
             }
 
             var options = (ProductSearchProviderOptions)provider.Options;
@@ -344,7 +359,7 @@ internal sealed class MappedEntitySearcher(
 
             predictionSource ??= target;
 
-            ProductSearchResponse response = await client.SearchAsync(target, cancellation);
+            ProductSearchResponse response = await client.SearchAsync(target, token);
 
 #pragma warning disable CS0618 // Construct an internal adapter response, not an SDK request.
             return new ContentSearchResponse
@@ -427,7 +442,7 @@ internal sealed class MappedEntitySearcher(
                         [provider.EntityType == typeof(Product) ? EntityType.Product : EntityType.Content]
                 }
             };
-            SearchTermPredictionResponse predicted = await client.PredictAsync(prediction, cancellation);
+            SearchTermPredictionResponse predicted = await client.PredictAsync(prediction, token);
 
             suggestions =
             [

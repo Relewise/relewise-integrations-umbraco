@@ -297,9 +297,9 @@ internal sealed class SearchExportOperations(
     {
         var mappedCount = 0;
 
-        async Task WriteAsync(ExportSourceBatch batch)
+        async Task WriteAsync(ExportSourceBatch batch, CancellationToken batchToken)
         {
-            PrepareMappingInputs(operation, source, batch.Documents, token);
+            PrepareMappingInputs(operation, source, batch.Documents, batchToken);
             MappedExportBatch mapped = await EntityExportMapping.MapAsync(
                 configuration,
                 context,
@@ -308,17 +308,17 @@ internal sealed class SearchExportOperations(
                 siteCultures,
                 version,
                 contentUpdateKind: null,
-                token);
+                batchToken);
             List<Trackable> updates = EntityExportRequests.Updates(mapped.Entities);
             if (updates.Count > 0)
             {
-                await tracker.TrackAsync(updates, token);
+                await tracker.TrackAsync(updates, batchToken);
             }
 
             mappedCount += mapped.Entities.Length;
         }
 
-        Guid[] removed = await source.RebuildAsync((batch, _) => WriteAsync(batch), token);
+        Guid[] removed = await source.RebuildAsync(WriteAsync, token);
         token.ThrowIfCancellationRequested();
 
         // Reconcile only after every batch succeeds. A later callback can withdraw an earlier written document.

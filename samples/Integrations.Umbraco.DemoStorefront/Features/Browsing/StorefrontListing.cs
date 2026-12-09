@@ -102,7 +102,8 @@ internal static class StorefrontListing
             browsing.Sorters(),
             culture,
             skip: (page - 1) * pageSize,
-            take: pageSize
+            take: pageSize,
+            cancellationToken: http.RequestAborted
         );
 
         long lastPage = Math.Max(1, (result.Total - 1) / pageSize + 1);

@@ -21,6 +21,9 @@
     <!-- Keep audit findings visible for the supported older CMS baselines. -->
     <WarningsNotAsErrors Condition="'$(UmbracoMajorVersion)' != '19'">$(WarningsNotAsErrors);NU1902;NU1903</WarningsNotAsErrors>
   </PropertyGroup>
+  <ItemGroup Condition="'$(UmbracoMajorVersion)' == '19'">
+    <PackageReference Include="Umbraco.Cms.Core" Version="[19.0.0-rc4,20)" />
+  </ItemGroup>
   <ItemGroup Condition="'$(UmbracoMajorVersion)' != '19'">
     <PackageReference Include="Umbraco.Cms.Search.Core" Version="$(UmbracoSearchAddonRange)" />
     <PackageReference Include="MessagePack" Version="[3.1.12,4)" />
