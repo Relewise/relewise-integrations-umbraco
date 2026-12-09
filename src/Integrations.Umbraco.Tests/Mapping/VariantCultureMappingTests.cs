@@ -49,9 +49,11 @@ public class VariantCultureMappingTests
         services.AddSingleton(navigation.Object);
         services.AddSingleton(Mock.Of<IPublishedContentStatusFilteringService>());
 #if UMBRACO_SEARCH_ADDON
+#pragma warning disable CS0618 // The 17/18 mapping path resolves this Umbraco service.
         var status = new Mock<IPublishStatusQueryService>();
         status.Setup(value => value.IsDocumentPublishedInAnyCulture(It.Is<Guid>(key => key != draftKey)))
             .Returns(true);
+#pragma warning restore CS0618
 #else
         var status = new Mock<IDocumentPublishStatusQueryService>();
         status.Setup(value => value.IsPublishedInAnyCulture(It.Is<Guid>(key => key != draftKey)))
