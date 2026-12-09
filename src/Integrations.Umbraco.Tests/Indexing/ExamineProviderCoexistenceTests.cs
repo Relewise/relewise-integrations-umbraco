@@ -220,7 +220,7 @@ public class ExamineProviderCoexistenceTests
                 UmbracoObjectTypes.Document,
                 [new Variation(Culture: null, Segment: null)],
                 [new IndexField("heading", new IndexValue { Texts = ["backoffice"] }, Culture: null, Segment: null)],
-                protection: null);
+                protection: null, default);
             index.WaitForChanges();
 
             SearchResult result = await searchers.GetSearcher(SearchConstants.IndexAliases.DraftContent)!.SearchAsync(

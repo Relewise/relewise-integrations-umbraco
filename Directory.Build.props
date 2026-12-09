@@ -22,7 +22,7 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(UmbracoMajorVersion)' == '19'">
     <RelewiseUmbracoFramework>net11.0</RelewiseUmbracoFramework>
-    <RelewiseUmbracoVersion>19.0.0-rc1</RelewiseUmbracoVersion>
+    <RelewiseUmbracoVersion>19.0.0-rc4</RelewiseUmbracoVersion>
     <RelewiseUmbracoRange>[19.0.0-rc1,20)</RelewiseUmbracoRange>
     <RelewisePackageVersion>19.0.0-rc1</RelewisePackageVersion>
   </PropertyGroup>

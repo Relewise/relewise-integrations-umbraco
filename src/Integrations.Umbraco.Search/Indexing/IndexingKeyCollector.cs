@@ -1,17 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Relewise.Integrations.Umbraco.Indexing;
 using Umbraco.Cms.Core.Models;
 #if !UMBRACO_SEARCH_ADDON
-using Umbraco.Cms.Core.Search;
 using Umbraco.Cms.Core.Search.Indexing;
 #endif
 using Umbraco.Cms.Core.Services.Navigation;
 #if UMBRACO_SEARCH_ADDON
 using Umbraco.Cms.Search.Core.Models.Indexing;
-using Umbraco.Cms.Search.Core.Services;
 #endif
 
 namespace Relewise.Integrations.Umbraco.Search.Indexing;
@@ -19,16 +18,19 @@ namespace Relewise.Integrations.Umbraco.Search.Indexing;
 internal sealed class IndexingKeyCollector(
     ExportSourceBatch batch,
     IDocumentNavigationQueryService navigation,
-    bool captureFields = true) : IIndexer
+    bool captureFields,
+    CancellationToken exportToken) : SearchIndexer(exportToken)
 {
-    public Task AddOrUpdateAsync(
+    public override Task AddOrUpdateAsync(
         string indexAlias,
         Guid id,
         UmbracoObjectTypes objectType,
         IEnumerable<Variation> variations,
         IEnumerable<IndexField> fields,
-        ContentProtection? protection)
+        ContentProtection? protection,
+        CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         batch.Keys.Add(id);
         batch.Documents[id] = CreateDocument(variations, protection, captureFields ? fields : []);
 
@@ -54,8 +56,9 @@ internal sealed class IndexingKeyCollector(
         };
     }
 
-    public Task DeleteAsync(string indexAlias, IEnumerable<Guid> ids)
+    public override Task DeleteAsync(string indexAlias, IEnumerable<Guid> ids, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         foreach (Guid id in ids)
         {
             batch.Keys.Add(id);
@@ -73,15 +76,5 @@ internal sealed class IndexingKeyCollector(
         }
 
         return Task.CompletedTask;
-    }
-
-    public Task ResetAsync(string indexAlias)
-    {
-        return Task.CompletedTask;
-    }
-
-    public Task<IndexMetadata> GetMetadataAsync(string indexAlias)
-    {
-        return Task.FromResult(new IndexMetadata(0, HealthStatus.Empty, "Relewise"));
     }
 }

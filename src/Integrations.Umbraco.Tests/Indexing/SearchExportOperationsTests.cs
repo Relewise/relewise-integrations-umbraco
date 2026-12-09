@@ -515,7 +515,7 @@ public class SearchExportOperationsTests
                         UmbracoObjectTypes.Document,
                         [new Variation("en-US", null)],
                         [],
-                        protection: null);
+                        protection: null, default);
                     if (i == 100)
                     {
                         Assert.True(tracked.Count > 0);
@@ -584,7 +584,7 @@ public class SearchExportOperationsTests
         async Task Callback(ContentIndexInfo index)
         {
             await index.Indexer.AddOrUpdateAsync(index.IndexAlias, key, UmbracoObjectTypes.Document,
-                [new Variation("en-US", null)], currentFields, protection: null);
+                [new Variation("en-US", null)], currentFields, protection: null, default);
         }
 
         fixture.Strategy.Setup(value => value.RebuildAsync(It.IsAny<ContentIndexInfo>(), It.IsAny<CancellationToken>()))
