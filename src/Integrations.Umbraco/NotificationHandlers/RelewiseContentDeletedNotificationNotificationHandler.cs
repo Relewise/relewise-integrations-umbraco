@@ -1,4 +1,4 @@
-﻿using System.Linq;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Relewise.Client;
@@ -10,23 +10,28 @@ using Umbraco.Cms.Core.Notifications;
 
 namespace Relewise.Integrations.Umbraco.NotificationHandlers;
 
-internal class RelewiseContentDeletedNotificationNotificationHandler : INotificationAsyncHandler<ContentDeletedNotification>
+internal class
+    RelewiseContentDeletedNotificationNotificationHandler : INotificationAsyncHandler<ContentDeletedNotification>
 {
     private readonly IExportContentService _exportContentService;
     private readonly RelewiseUmbracoConfiguration _configuration;
 
-    public RelewiseContentDeletedNotificationNotificationHandler(IExportContentService exportContentService, RelewiseUmbracoConfiguration configuration)
+    public RelewiseContentDeletedNotificationNotificationHandler(
+        IExportContentService exportContentService,
+        RelewiseUmbracoConfiguration configuration)
     {
         _exportContentService = exportContentService;
         _configuration = configuration;
     }
 
-    public async Task HandleAsync(ContentDeletedNotification notification, CancellationToken cancellationToken)
+    public async Task HandleAsync(ContentDeletedNotification notification, CancellationToken token)
     {
         ITracker? tracker = _exportContentService.GetTrackerOrNull();
 
         if (tracker == null)
+        {
             return;
+        }
 
         string[] ids = notification.DeletedEntities
             .Where(x => _configuration.CanMap(x))
@@ -34,7 +39,9 @@ internal class RelewiseContentDeletedNotificationNotificationHandler : INotifica
             .ToArray();
 
         if (ids.Length == 0)
+        {
             return;
+        }
 
         var action = new ContentAdministrativeAction(
             Language.Undefined,
@@ -42,6 +49,6 @@ internal class RelewiseContentDeletedNotificationNotificationHandler : INotifica
             new FilterCollection(new ContentIdFilter(ids)),
             ContentAdministrativeAction.UpdateKind.Delete);
 
-        await tracker.TrackAsync(action, cancellationToken);
+        await tracker.TrackAsync(action, token);
     }
 }

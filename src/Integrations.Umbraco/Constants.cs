@@ -1,9 +1,14 @@
-﻿namespace Relewise.Integrations.Umbraco;
+namespace Relewise.Integrations.Umbraco;
 
-internal struct Constants
+internal static class Constants
 {
-    internal static readonly string VersionKey = "UmbracoVersionId";
-    internal static readonly string NamedClientName = "Relewise_UmbracoClientName";
+    public static class ClientNames
+    {
+        public const string Integration = "Relewise_UmbracoClientName";
+    }
 
-    internal const string ApiName = "relewisedashboard";
+    public static class Api
+    {
+        public const string Name = "relewisedashboard";
+    }
 }
