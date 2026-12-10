@@ -44,6 +44,8 @@ open the DemoStorefront folder and run `dotnet run` in its integrated terminal.
    behavioral events. In My Relewise, obtain its **Dataset ID**, **API Key** and
    **Server URL**. The key must permit entity updates and administrative actions,
    entity reads, search and predictions, recommendations and behavioral tracking.
+   For keyword search in both storefront languages, include `en-us` and `da-dk` in the
+   Dataset's search index and enable indexing of Product and Content display names.
 2. Create `appsettings.Local.json` in the current DemoStorefront directory
    (`samples/Integrations.Umbraco.DemoStorefront`):
 
