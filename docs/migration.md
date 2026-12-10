@@ -5,9 +5,9 @@
 ## Choosing the matching integration release
 
 Use integration 17.x with Umbraco `[17.0.0,18)`, 18.x with `[18.2.0,19)`, and 19.x with
-`[19.0.0-rc1,20)`. The 17.x and 18.x builds use .NET 10; 19.x uses .NET 11.
+`[19.0.0,20)`. The 17.x and 18.x builds use .NET 10; 19.x uses .NET 11.
 Mapping, notification-based exports, tracking and the dashboard share the same configuration
-API across these releases. Install the same major of the optional Search package. On Umbraco 19, Search requires RC4 or later.
+API across these releases. Install the same major of the optional Search package.
 DemoStorefront runs on Umbraco 19.
 
 ### Upgrading to Umbraco 19
@@ -15,7 +15,7 @@ DemoStorefront runs on Umbraco 19.
 Back up your database before upgrading and review Umbraco's
 [version-specific upgrade notes](https://docs.umbraco.com/umbraco-cms/get-started/upgrading-and-migrating/version-specific).
 Update the site's framework and Umbraco dependencies together before updating the
-integration. For a prerelease package, specify its published version explicitly.
+integration.
 
 ### Existing mapping and tracking
 

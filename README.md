@@ -14,7 +14,9 @@ entity and visitor identifiers throughout your integration.
 
 ## Installation
 
-Install the package in your Umbraco application:
+Choose the [Core package major that matches your Umbraco CMS major](#compatibility-and-migration).
+If your site needs a specific version, add `--version <version>` to the .NET CLI command
+or `-Version <version>` in the NuGet Package Manager Console.
 
 ```sh
 dotnet add package Relewise.Integrations.Umbraco
@@ -26,7 +28,7 @@ Or use the NuGet Package Manager Console:
 Install-Package Relewise.Integrations.Umbraco
 ```
 
-For Umbraco Search indexing and query providers, also install the Search package:
+For Umbraco Search indexing and query providers, install the Search package at the same version as Core.
 
 ```sh
 dotnet add package Relewise.Integrations.Umbraco.Search
@@ -38,9 +40,6 @@ exports when `ConfigureSearch()` is called. Installing it alone does not change 
 
 If you are starting a new site, create it using the
 [Umbraco templates](https://docs.umbraco.com/umbraco-cms/get-started/installation#install-the-template).
-See [compatibility and migration](#compatibility-and-migration) when choosing a package version.
-The commands above select the latest stable package. For a prerelease,
-specify its published version explicitly (`--version <version>` or `-Version <version>`).
 
 ## Getting started
 
@@ -200,8 +199,8 @@ or go directly to:
 
 Choose the integration major matching your Umbraco major: **17.x**, **18.x** or **19.x**.
 Versions 17 and 18 use .NET 10; version 19 uses .NET 11. They share the mapping,
-export, tracking and dashboard capabilities described here. Install the matching major
-of the optional Search package for Umbraco Search indexing and query providers.
+export, tracking and dashboard capabilities described here. If you use the optional
+Search package, install the same version as Core.
 DemoStorefront uses Umbraco 19.
 Review [the migration guide](docs/migration.md) before upgrading an existing site.
 
