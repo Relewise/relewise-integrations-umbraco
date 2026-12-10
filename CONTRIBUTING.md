@@ -49,8 +49,10 @@ For a publication request, the skill handles the complete process:
    implementation. If a bump is missing or incorrect, deliver a version-update PR. If required
    implementation/version changes are unmerged, stop before publication; open PRs are not release
    sources. After merge, reassess `main` before continuing the authorized release.
-3. Choose a shared tag, title and release notes and dispatch the publishing workflow from `main`.
-   Tags such as `release-2026-12-10` (then `.2`, `.3`) identify the source commit, not NuGet versions.
+3. Choose a shared tag, write the release notes and dispatch the publishing workflow from `main`.
+   Tags such as `release-2026-12-10` (then `.2`, `.3`) identify the source commit.
+   The workflow generates the GitHub release title from the selected package versions, highest major first,
+   for example `v17.1.1` or `v19.0.0 / v18.4.0 / v17.1.0`.
    The workflow reads package versions from the props file, builds/tests every selected profile
    and checks all packages for conflicts before pushing. The v19 profile also tests DemoStorefront.
 4. Complete publication and verify both the NuGet packages and the published GitHub release.
@@ -60,7 +62,7 @@ For a publication request, the skill handles the complete process:
 
 You do not need to supply versions or fill in the Actions form. For manual operation, the same
 process is available through **Actions → Publish NuGet release → Run workflow** on `main`, with
-`profiles`, `tag`, `title` and `notes` supplied explicitly. Set `publish=true` to publish, or leave
+`profiles`, `tag` and `notes` supplied explicitly. Set `publish=true` to publish, or leave
 it false to build, test, pack and check conflicts without publishing. This optional validation run
 creates workflow artifacts, but no Git tags, GitHub releases or NuGet publications.
 

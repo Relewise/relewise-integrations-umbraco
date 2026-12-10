@@ -10,9 +10,6 @@ on:
       tag:
         description: 'Shared release tag: release-YYYY-MM-DD or release-YYYY-MM-DD.2'
         required: true
-      title:
-        description: Release title
-        required: true
       notes:
         description: Release notes for the selected profiles
         required: true
@@ -85,7 +82,6 @@ jobs:
         if: inputs.publish
         env:
           NUGET_TOKEN: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
-          RELEASE_TITLE: ${{ inputs.title }}
           RELEASE_NOTES: ${{ inputs.notes }}
         run: python3 "$RELEASE_TOOL" publish
       - uses: actions/upload-artifact@v7

@@ -13,7 +13,7 @@ The helpers in `scripts` implement workflow mechanics, not version-bump recommen
 The skill is the normal entry point for the complete release, including publication of the GitHub release.
 For example: `Publish the new Core feature across all supported Umbraco majors` or `Publish a patch release for Umbraco 17`.
 Every publication request includes the assessment and props-version checks below; the user need not request those separately
-or supply version numbers, workflow inputs, a tag, a title or release notes. Choose these from the assessed changes.
+or supply workflow inputs. Choose the tag and write release notes based on the assessed changes.
 
 ## Assess
 
@@ -50,16 +50,18 @@ as an alternative release source. A successful validation run does not publish a
 
 ## Validate and publish
 
-Use a single shared tag such as `release-2026-12-10` (then `.2`, `.3` for additional releases that day), and a short title
-describing the change, e.g. `Umbraco 17: export fixes`. Choose an unused tag for a new release; reuse a tag only to retry
-that release. Notes must identify the selected profiles and explain changes since
+Use a single shared tag such as `release-2026-12-10` (then `.2`, `.3` for additional releases that day).
+The workflow generates the title from the selected package versions, highest major first.
+For example, a single-profile release might be `v17.1.1` and a three-profile release `v19.0.0 / v18.4.0 / v17.1.0`.
+Choose an unused tag for a new release and reuse the original tag for a retry.
+Release notes must identify the selected profiles and explain changes since
 their respective baselines; do not use GitHub's previous-release comparison as the sole source for selective release notes.
 Stable v19 publication requires stable CMS dependencies; do not silently turn an RC into a stable release.
 
 Dispatch the workflow from `main`. Use `publish=false` to validate without publishing, for example after workflow changes
 or before the first release. This builds, tests, packs and checks for NuGet conflicts without creating a release or
 publishing packages. Publication runs the same checks before pushing, so a separate validation run is optional. Dispatch through
-`gh workflow run publish.yml --ref main --json`, supplying a JSON file on stdin with `profiles`, `tag`, `title`, `notes`
+`gh workflow run publish.yml --ref main --json`, supplying a JSON file on stdin with `profiles`, `tag`, `notes`
 and `publish`. Use structured JSON, not shell interpolation of notes. Each new release validates the main commit selected
 by that run. Validation creates workflow artifacts, but no Git tags, GitHub releases or NuGet publications.
 
