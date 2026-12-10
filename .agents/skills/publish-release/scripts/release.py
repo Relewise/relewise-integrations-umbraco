@@ -16,6 +16,7 @@ import zipfile
 from pathlib import Path
 
 PACKAGES = ("Relewise.Integrations.Umbraco", "Relewise.Integrations.Umbraco.Search")
+SUPPORTED_MAJORS = ("17", "18", "19")
 OUTPUT = Path(os.environ.get("RELEASE_OUTPUT", "artifacts/release"))
 MANIFEST = "release-manifest.json"
 NUGET = "https://api.nuget.org/v3-flatcontainer"
@@ -83,8 +84,8 @@ def download_asset(repository, tag, name):
 
 def parse_profiles(value):
     profiles = [part.strip() for part in value.split(",")]
-    if not profiles or len(set(profiles)) != len(profiles) or any(p not in ("17", "18", "19") for p in profiles):
-        raise ValueError("Select unique Umbraco majors from 17,18,19; for example 17 or 17,18,19.")
+    if len(set(profiles)) != len(profiles) or any(p not in SUPPORTED_MAJORS for p in profiles):
+        raise ValueError(f"Select unique Umbraco majors from {','.join(SUPPORTED_MAJORS)}.")
     return sorted(profiles, key=int)
 
 
@@ -375,7 +376,9 @@ def publish(plan):
                 raise RuntimeError(f"{item['file']} is not available on NuGet; retry this release tag.") from failure
             time.sleep(15)
     if release["draft"]:
-        preview = any("-" in version for version in plan["versions"].values())
+        versions = plan["versions"]
+        preview = any("-" in version for version in versions.values())
+        latest = not preview and max(SUPPORTED_MAJORS, key=int) in versions
         run(
             "gh",
             "release",
@@ -385,7 +388,7 @@ def publish(plan):
             plan["repository"],
             "--draft=false",
             f"--prerelease={'true' if preview else 'false'}",
-            "--latest=false",
+            f"--latest={'true' if latest else 'false'}",
         )
 
 

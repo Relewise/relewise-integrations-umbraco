@@ -70,7 +70,8 @@ The workflow requires GitHub release-write access and the NuGet trusted-publishi
 `publish.yml`; it obtains a short-lived NuGet credential through `NuGet/login`. Publication is
 explicit, not triggered by ordinary merges or by manually publishing a GitHub release.
 If any selected package is a prerelease, the GitHub release is marked as a prerelease.
-The workflow leaves GitHub's existing “Latest” designation unchanged.
+GitHub marks a stable release as **Latest** when it includes the newest supported Umbraco major.
+Prereleases and releases for older majors alone leave the badge on the existing release.
 
 ### Existing versions and recovery
 
