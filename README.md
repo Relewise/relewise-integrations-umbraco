@@ -14,22 +14,23 @@ entity and visitor identifiers throughout your integration.
 
 ## Installation
 
-Install the package in your Umbraco application:
+Choose the [package version that matches your Umbraco installation](#compatibility-and-migration).
+For example, on Umbraco 19:
 
 ```sh
-dotnet add package Relewise.Integrations.Umbraco
+dotnet add package Relewise.Integrations.Umbraco --version 19.0.0
 ```
 
 Or use the NuGet Package Manager Console:
 
 ```powershell
-Install-Package Relewise.Integrations.Umbraco
+Install-Package Relewise.Integrations.Umbraco -Version 19.0.0
 ```
 
-For Umbraco Search indexing and query providers, also install the Search package:
+For Umbraco Search indexing and query providers, install the same version of the Search package:
 
 ```sh
-dotnet add package Relewise.Integrations.Umbraco.Search
+dotnet add package Relewise.Integrations.Umbraco.Search --version 19.0.0
 ```
 
 The integration package provides entity mapping, publication exports, view tracking and the
@@ -38,9 +39,6 @@ exports when `ConfigureSearch()` is called. Installing it alone does not change 
 
 If you are starting a new site, create it using the
 [Umbraco templates](https://docs.umbraco.com/umbraco-cms/get-started/installation#install-the-template).
-See [compatibility and migration](#compatibility-and-migration) when choosing a package version.
-The commands above select the latest stable package. For a prerelease,
-specify its published version explicitly (`--version <version>` or `-Version <version>`).
 
 ## Getting started
 
