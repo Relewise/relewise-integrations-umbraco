@@ -307,10 +307,11 @@ def stage(plan, manifest):
         return release
 
     notes = os.environ["RELEASE_NOTES"].strip()
-    title = os.environ["RELEASE_TITLE"].strip()
-    if not notes or not title:
-        raise ValueError("Provide a release title and notes.")
-    rows = "\n".join(f"| {major} | `{version}` |" for major, version in plan["versions"].items())
+    if not notes:
+        raise ValueError("Provide release notes.")
+    versions = plan["versions"]
+    title = " / ".join(f"v{versions[major]}" for major in sorted(versions, key=int, reverse=True))
+    rows = "\n".join(f"| {major} | `{version}` |" for major, version in versions.items())
     body = f"{notes}\n\nBoth Core and Search are released for these profiles:\n\n| Umbraco | Package version |\n| --- | --- |\n{rows}\n"
     body_file = OUTPUT / "notes.md"
     body_file.write_text(body, encoding="utf-8")
