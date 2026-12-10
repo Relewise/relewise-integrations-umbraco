@@ -19,7 +19,7 @@ For example, on Umbraco 17:
 dotnet add package Relewise.Integrations.Umbraco.Search --version 17.*
 ```
 
-Use `18.*` for Umbraco 18. For a prerelease, specify the exact published package version.
+Use `18.*` for Umbraco 18 or `19.*` for Umbraco 19.
 
 `ConfigureSearch()` selects Umbraco Search indexing. Without that call, the
 integration continues exporting through publication notifications.

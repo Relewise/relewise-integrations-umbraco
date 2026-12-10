@@ -22,9 +22,9 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(UmbracoMajorVersion)' == '19'">
     <RelewiseUmbracoFramework>net11.0</RelewiseUmbracoFramework>
-    <RelewiseUmbracoVersion>19.0.0-rc5</RelewiseUmbracoVersion>
-    <RelewiseUmbracoRange>[19.0.0-rc1,20)</RelewiseUmbracoRange>
-    <RelewisePackageVersion>19.0.0-rc1</RelewisePackageVersion>
+    <RelewiseUmbracoVersion>19.0.0</RelewiseUmbracoVersion>
+    <RelewiseUmbracoRange>[19.0.0,20)</RelewiseUmbracoRange>
+    <RelewisePackageVersion>19.0.0</RelewisePackageVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(UmbracoMajorVersion)' != '19'">
     <DefineConstants>$(DefineConstants);UMBRACO_SEARCH_ADDON</DefineConstants>
