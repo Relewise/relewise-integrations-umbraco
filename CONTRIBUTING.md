@@ -21,13 +21,13 @@ dotnet test src/Integrations.Umbraco.Tests/Integrations.Umbraco.Tests.csproj -c 
 ```
 
 These profiles compile against the matching CMS APIs and isolate their outputs. Use the same
-`UmbracoMajorVersion` property when packing the Core and Search projects.
-DemoStorefront requires the default v19 profile.
+`UmbracoMajorVersion` property when packing the Core and Search projects. Commerce and DemoStorefront require the default v19 profile.
 
 ## Releases
 
-Core (`Relewise.Integrations.Umbraco`) and Search (`Relewise.Integrations.Umbraco.Search`) share
-one package version per Umbraco build profile, declared by `RelewisePackageVersion` in
+Core (`Relewise.Integrations.Umbraco`) and Search (`Relewise.Integrations.Umbraco.Search`) ship for all
+supported profiles. Commerce (`Relewise.Integrations.Umbraco.Commerce`) ships for v19. Each profile
+shares one package version, declared by `RelewisePackageVersion` in
 [`Directory.Build.props`](Directory.Build.props). The major identifies the supported CMS major;
 minor increments add compatible features and patch increments contain compatible fixes.
 Different profiles have independent minor/patch numbers. Maintain the versions in the implementation

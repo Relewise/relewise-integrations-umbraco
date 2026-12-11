@@ -23,6 +23,9 @@
 
 	<ItemGroup>
 		<ProjectReference Include="../Integrations.Umbraco.Search/Integrations.Umbraco.Search.csproj" />
+		<ProjectReference Include="../Integrations.Umbraco.Commerce/Integrations.Umbraco.Commerce.csproj"
+		                  Condition="'$(UmbracoMajorVersion)' == '19'" />
+		<Compile Remove="Commerce/**/*.cs" Condition="'$(UmbracoMajorVersion)' != '19'" />
 		<ProjectReference Include="..\Integrations.Umbraco\Integrations.Umbraco.csproj" />
 	</ItemGroup>
 

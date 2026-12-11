@@ -71,7 +71,7 @@ public class EntityMappingConfigurationTests
     }
 
     [Fact]
-    public void ContentAllowsDistinctAliasesButOtherEntitiesHaveOneSource()
+    public void ContentAndProductsAllowDistinctAliases()
     {
         var options = new RelewiseUmbracoOptionsBuilder();
 
@@ -79,7 +79,8 @@ public class EntityMappingConfigurationTests
         options.MapContent("guide");
         Assert.Throws<InvalidOperationException>(() => options.MapContent("ARTICLE"));
         options.MapProduct("product");
-        Assert.Throws<InvalidOperationException>(() => options.MapProduct("otherProduct"));
+        options.MapProduct("otherProduct");
+        Assert.Throws<InvalidOperationException>(() => options.MapProduct("PRODUCT"));
         options.MapBrand("brand");
         Assert.Throws<InvalidOperationException>(() => options.MapBrand("otherBrand"));
         options.MapProductCategory("category");

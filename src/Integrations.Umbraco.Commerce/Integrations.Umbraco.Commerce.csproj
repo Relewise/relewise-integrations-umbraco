@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>$(RelewiseUmbracoFramework)</TargetFramework>
+    <Version>$(RelewisePackageVersion)</Version>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>Relewise.Integrations.Umbraco.Commerce</AssemblyName>
+    <RootNamespace>Relewise.Integrations.Umbraco.Commerce</RootNamespace>
+    <PackageId>Relewise.Integrations.Umbraco.Commerce</PackageId>
+    <Title>Relewise for Umbraco Commerce</Title>
+    <Description>Optional catalog mapping and behavioral tracking for Umbraco Commerce 19.</Description>
+    <Authors>Relewise</Authors>
+    <Company>Relewise</Company>
+    <PackageIcon>logo.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageLicenseFile>LICENSE</PackageLicenseFile>
+    <PackageProjectUrl>https://github.com/Relewise/relewise-integrations-umbraco</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Relewise/relewise-integrations-umbraco</RepositoryUrl>
+    <PackageTags>Relewise;Umbraco;Commerce</PackageTags>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Override Commerce 19.0.0's vulnerable transitive cryptography dependency. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="[10.0.16,11)" />
+    <PackageReference Include="Umbraco.Commerce.Cms" Version="[19.0.0,20)" />
+    <ProjectReference Include="../Integrations.Umbraco/Integrations.Umbraco.csproj" />
+    <InternalsVisibleTo Include="Relewise.Integrations.Umbraco.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../docs/commerce.md" Pack="true" PackagePath="/README.md" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="/" />
+    <None Include="../Integrations.Umbraco/logo.png" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

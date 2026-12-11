@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Relewise.Client.DataTypes;
 using Umbraco.Cms.Core.Models.PublishedContent;
 
 namespace Relewise.Integrations.Umbraco.Mapping;
@@ -24,6 +25,10 @@ internal sealed class MappingDefinition(Type entityType)
     public string? BrandPropertyAlias { get; set; }
     public string? CategoryPropertyAlias { get; set; }
     public MappingDefinition? Variant { get; set; }
+    public Func<IPublishedContent, string[], MappingOperation, Task<IReadOnlyList<ProductVariant>>>? VariantSource
+        { get; set; }
+    public Func<MappedEntity, MappingDefinition, IPublishedContent, string[], MappingOperation, Task>? ApplyDefaults
+        { get; set; }
     public bool ReplaceExistingVariants => Variant is { Export: true, AdministrativeActions.Enabled: true };
     public AdministrativeActionPolicy AdministrativeActions { get; set; } = AdministrativeActionPolicy.Synchronize();
     public EntityUpdatePolicy UpdatePolicy { get; set; } = EntityUpdatePolicy.ReplaceProvidedProperties();

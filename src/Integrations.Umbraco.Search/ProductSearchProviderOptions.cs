@@ -7,7 +7,7 @@ using Relewise.Client.Requests.Search;
 namespace Relewise.Integrations.Umbraco.Search;
 
 /// <summary>
-/// Query settings for the single Product mapping.
+/// Query settings for the exported Product mappings.
 /// </summary>
 public class ProductSearchProviderOptions
 {

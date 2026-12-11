@@ -27,6 +27,9 @@ jobs:
       - name: Test with dotnet
         run: dotnet test Relewise.Integrations.Umbraco.slnx --configuration Debug
 
+      - name: Pack Commerce for Umbraco 19
+        run: dotnet pack src/Integrations.Umbraco.Commerce/Integrations.Umbraco.Commerce.csproj --configuration Release
+
   compatibility:
     runs-on: ubuntu-latest
     strategy:
