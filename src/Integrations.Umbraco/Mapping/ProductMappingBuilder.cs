@@ -57,7 +57,7 @@ public class ProductMappingBuilder : EntityMappingBuilder<Product>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(documentTypeAlias);
 
-        if (Definition.Variant != null)
+        if (Definition.Variant != null || Definition.VariantSource != null)
         {
             throw new InvalidOperationException("A Variant mapping is already configured.");
         }

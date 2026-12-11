@@ -24,7 +24,7 @@
     <RelewiseUmbracoFramework>net11.0</RelewiseUmbracoFramework>
     <RelewiseUmbracoVersion>19.0.0</RelewiseUmbracoVersion>
     <RelewiseUmbracoRange>[19.0.0,20)</RelewiseUmbracoRange>
-    <RelewisePackageVersion>19.0.0</RelewisePackageVersion>
+    <RelewisePackageVersion>19.1.0</RelewisePackageVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(UmbracoMajorVersion)' != '19'">
     <DefineConstants>$(DefineConstants);UMBRACO_SEARCH_ADDON</DefineConstants>

@@ -1,0 +1,281 @@
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
+using Relewise.Client.DataTypes;
+using Relewise.Integrations.Umbraco.Commerce;
+using Relewise.Integrations.Umbraco.Mapping;
+using Relewise.Integrations.Umbraco.PropertyValueConverters;
+using Umbraco.Cms.Core.Models.PublishedContent;
+using Umbraco.Cms.Core.Routing;
+using Umbraco.Cms.Core.Services.Navigation;
+using Umbraco.Commerce.Cms.Models;
+using Umbraco.Commerce.Cms.PropertyEditors.VariantsEditor;
+using Umbraco.Commerce.Cms.Services;
+using Umbraco.Commerce.Core.Models;
+using Umbraco.Commerce.Core.Services;
+using CommerceConstants = Umbraco.Commerce.Cms.Constants;
+using ProductVariant = Relewise.Client.DataTypes.ProductVariant;
+
+namespace Relewise.Integrations.Umbraco.Tests.Commerce.Mapping;
+
+public class CommerceCatalogTests
+{
+    private static readonly string[] Cultures = ["en-GB", "da-DK"];
+    private readonly Guid _store = Guid.NewGuid();
+    private readonly Guid _gbp = Guid.NewGuid();
+    private readonly Guid _dkk = Guid.NewGuid();
+    private readonly Mock<IProductService> _products = new();
+
+    [Theory]
+    [InlineData(false, 20, 180)]
+    [InlineData(true, 18, 192)]
+    public async Task MapsSnapshotsAndAllowsTheLastEditorVariantToBeRemoved(
+        bool lowestVariantPrice,
+        int expectedGbp,
+        int expectedDkk)
+    {
+        var variant = Guid.NewGuid();
+        Mock<IPublishedProperty> property = Editor();
+        property.Setup(value => value.GetValue(It.IsAny<string>(), segment: null)).Returns(Collection(variant));
+        IPublishedContent cup = Node("cup", property.Object);
+        IPublishedContent tea = Node("tea");
+        Snapshots(cup.Key, variant: null, 20m, 180m);
+        Snapshots(tea.Key, variant: null, 15m, 100m);
+        Snapshots(cup.Key, variant, 18m, 192m);
+
+        await using ServiceProvider services = Services(options =>
+        {
+            options.MapProduct("tea", product => product.MapCommerceFields());
+            options.MapProduct("cup", product =>
+            {
+                product.MapCommerceFields(useLowestVariantPrice: lowestVariantPrice);
+                product.VariantsFromProperty("variants");
+            });
+        });
+
+        ProductUpdate cups = await MapAsync(services, cup);
+        var product = Assert.IsType<Product>(cups.Product);
+        Assert.Equal(["en-GB product", "da-DK product"], product.DisplayName!.Values!.Select(name => name.Text));
+        Assert.Equal(expectedGbp, product.SalesPrice!["GBP"]);
+        Assert.Equal(expectedDkk, product.SalesPrice["DKK"]);
+        Assert.True(cups.ReplaceExistingVariants);
+        ProductVariant mapped = Assert.Single(cups.Variants!);
+        Assert.Equal(variant.ToString("D"), mapped.Id);
+        Assert.Equal(18m, mapped.SalesPrice!["GBP"]);
+        Assert.Equal(192m, mapped.SalesPrice["DKK"]);
+        Assert.Equal(15m, (await MapAsync(services, tea)).Product!.SalesPrice!["GBP"]);
+
+        property.Setup(value => value.GetValue(It.IsAny<string>(), segment: null))
+            .Returns(ProductVariantCollection.Empty(_store));
+        ProductUpdate empty = await MapAsync(services, cup);
+        Assert.True(empty.ReplaceExistingVariants);
+        Assert.Empty(empty.Variants!);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExplicitFieldsAndCustomMapperWinOverCommerceDefaults(bool explicitFirst)
+    {
+        IPublishedContent source = Node("cup");
+        Snapshots(source.Key, variant: null, 20m, 180m);
+
+        await using ServiceProvider services = Services(options => options.MapProduct("cup", product =>
+        {
+            if (explicitFirst)
+            {
+                product.MapData("sku");
+            }
+
+            product.MapCommerceFields();
+            if (!explicitFirst)
+            {
+                product.MapData("sku");
+            }
+
+            product.UseMapper<CustomMapper>();
+        }));
+
+        Product product = (await MapAsync(services, source)).Product!;
+        Assert.Equal("editorial sku", product.Data!["sku"]!.Value);
+        Assert.Equal(99m, product.SalesPrice!["GBP"]);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("invalid editor")]
+    [InlineData("invalid configuration")]
+    [InlineData("conversion failed")]
+    [InlineData("duplicate")]
+    public async Task InvalidReadsFailInsteadOfRemovingVariants(string failure)
+    {
+        var variant = Guid.NewGuid();
+        Mock<IPublishedProperty> property = Editor(
+            compatible: failure != "invalid editor",
+            configured: failure != "invalid configuration");
+        ProductVariantCollection duplicates = Collection(variant, variant);
+        property.Setup(value => value.GetValue(It.IsAny<string>(), segment: null))
+            .Returns(failure == "conversion failed" ? null : duplicates);
+        IPublishedContent source = Node("cup", failure == "missing" ? null : property.Object);
+        await using ServiceProvider services =
+            Services(options => options.MapProduct("cup", product => product.VariantsFromProperty("variants")));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => MapAsync(services, source));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RejectsBothVariantSources(bool childFirst)
+    {
+        var options = new RelewiseUmbracoOptionsBuilder();
+
+        Assert.Throws<InvalidOperationException>(() => options.MapProduct("cup", product =>
+        {
+            if (childFirst)
+            {
+                product.VariantsFromChildren("size");
+                product.VariantsFromProperty("variants");
+            }
+            else
+            {
+                product.VariantsFromProperty("variants");
+                product.VariantsFromChildren("size");
+            }
+        }));
+    }
+
+    private ServiceProvider Services(Action<RelewiseUmbracoOptionsBuilder> configure)
+    {
+        var state = CommerceTestEntities.Create<StoreState>(arguments: [_store, false]);
+        var store = CommerceTestEntities.Create<StoreReadOnly>(state);
+        var currency = new Mock<ICurrencyService>();
+        CurrencyReadOnly gbp = CommerceTestEntities.Currency(_gbp, _store, "GBP");
+        CurrencyReadOnly dkk = CommerceTestEntities.Currency(_dkk, _store, "DKK");
+        currency.Setup(service => service.GetCurrenciesAsync(It.IsAny<Guid[]>()))
+            .ReturnsAsync((Guid[] ids) => new[] { gbp, dkk }.Where(value => ids.Contains(value.Id)));
+        var stores = new Mock<IUmbracoStoreService>();
+        stores.Setup(service => service.FindStoreByNodeIdAsync(It.IsAny<Guid>())).ReturnsAsync(store);
+        var services = new ServiceCollection();
+        services.AddSingleton(stores.Object);
+        services.AddSingleton(currency.Object);
+        services.AddSingleton(_products.Object);
+        services.AddSingleton(Mock.Of<IVariationContextAccessor>());
+        var urls = new Mock<IPublishedUrlProvider>();
+        urls.Setup(provider => provider.GetUrl(
+                It.IsAny<IPublishedContent>(), UrlMode.Absolute, It.IsAny<string>(), It.IsAny<Uri>()))
+            .Returns("https://example.test/product");
+        services.AddSingleton(urls.Object);
+        services.AddSingleton(Mock.Of<IDocumentNavigationQueryService>());
+        services.AddSingleton(Mock.Of<IPublishedContentStatusFilteringService>());
+#pragma warning disable CS0618 // The built-in text converter is registered through the compatibility interface.
+        services.AddSingleton<IRelewisePropertyValueConverter, TextFieldPropertyValueConverter>();
+#pragma warning restore CS0618
+        services.AddSingleton<RelewiseUmbracoConfiguration.Configure>((builder, _) => configure(builder));
+        services.AddSingleton<RelewiseUmbracoConfiguration>();
+
+        return services.BuildServiceProvider();
+    }
+
+    private void Snapshots(Guid product, Guid? variant, decimal gbp, decimal dkk)
+    {
+        foreach (string culture in Cultures)
+        {
+            var snapshot = new ProductSnapshot
+            {
+                Sku = "commerce sku",
+                Name = $"{culture} product",
+                Prices = [new ProductPrice(gbp, _gbp), new ProductPrice(dkk, _dkk)],
+                Attributes = [new AttributeCombination(new AttributeName("size", "Size"), new AttributeValue("m", "M"))]
+            };
+
+            if (variant is { } key)
+            {
+                _products.Setup(service => service.GetProductAsync(
+                        _store, product.ToString("D"), key.ToString("D"), culture, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(snapshot);
+            }
+            else
+            {
+                _products.Setup(service => service.GetProductAsync(
+                        _store, product.ToString("D"), culture, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(snapshot);
+            }
+        }
+    }
+
+    private Mock<IPublishedProperty> Editor(bool compatible = true, bool configured = true)
+    {
+        string alias = compatible ? CommerceConstants.PropertyEditors.Aliases.VariantsEditor : "Umbraco.TextBox";
+        var configuration = new VariantsEditorConfiguration
+        {
+            VariantElementTypeKey = configured ? Guid.NewGuid() : null
+        };
+        var dataType = new PublishedDataType(1, alias, "variants", new Lazy<object?>(() => configuration));
+        var property = new Mock<IPublishedProperty>();
+        property.SetupGet(value => value.PropertyType.DataType).Returns(dataType);
+        property.SetupGet(value => value.PropertyType.EditorAlias).Returns(alias);
+
+        return property;
+    }
+
+    private ProductVariantCollection Collection(params Guid[] keys)
+    {
+        return new ProductVariantCollection(_store, keys.Select(key =>
+            new ProductVariantItem(key, Mock.Of<IPublishedElement>(), new ProductVariantConfig())).ToList());
+    }
+
+    private static IPublishedContent Node(string alias, IPublishedProperty? editor = null)
+    {
+        var node = new Mock<IPublishedContent>();
+        var sku = new Mock<IPublishedProperty>();
+        sku.SetupGet(value => value.Alias).Returns("sku");
+        sku.SetupGet(value => value.PropertyType.EditorAlias).Returns("Umbraco.TextBox");
+        sku.Setup(value => value.GetValue(It.IsAny<string>(), segment: null)).Returns("editorial sku");
+        node.SetupGet(value => value.Key).Returns(Guid.NewGuid());
+        node.SetupGet(value => value.CreateDate).Returns(DateTime.UnixEpoch);
+        node.SetupGet(value => value.ItemType).Returns(PublishedItemType.Content);
+        node.SetupGet(value => value.Cultures).Returns(Cultures.ToDictionary(
+            culture => culture,
+            culture => new PublishedCultureInfo(culture, culture, culture, DateTime.UnixEpoch)));
+        node.SetupGet(value => value.ContentType.Alias).Returns(alias);
+        node.SetupGet(value => value.ContentType.ItemType).Returns(PublishedItemType.Content);
+        node.Setup(value => value.GetProperty("variants")).Returns(editor);
+        node.Setup(value => value.GetProperty("sku")).Returns(sku.Object);
+        node.SetupGet(value => value.Path).Returns("-1,42");
+
+        return node.Object;
+    }
+
+    private static async Task<ProductUpdate> MapAsync(IServiceProvider services, IPublishedContent source)
+    {
+        var configuration = services.GetRequiredService<RelewiseUmbracoConfiguration>();
+        await using var operation = new MappingOperation(services, CancellationToken.None);
+
+        IServiceProvider previous = StaticServiceProvider.Instance;
+        try
+        {
+            StaticServiceProvider.Instance = services;
+            MappedEntity mapped = await new EntityMapper(configuration).MapAsync(
+                source,
+                configuration.Mappings[source.ContentType.Alias],
+                operation,
+                version: 123,
+                publishedCultures: Cultures);
+
+            return Assert.IsType<ProductUpdate>(mapped.Update());
+        }
+        finally
+        {
+            StaticServiceProvider.Instance = previous;
+        }
+    }
+
+    private sealed class CustomMapper : IEntityMapper<Product>
+    {
+        public Task MapAsync(EntityMappingContext<Product> context, CancellationToken token)
+        {
+            context.Entity.SalesPrice = new MultiCurrency("GBP", 99m);
+            return Task.CompletedTask;
+        }
+    }
+}

@@ -74,8 +74,7 @@ exported mapping for its entity type. For Content, omit `DocumentTypeAliases` (l
 exported Content types, or provide a nonempty list of exported Content aliases.
 An empty array, unknown alias or non-exported mapping is rejected.
 Several named providers may query the same entity type with different request
-settings. Product providers use the single Product
-mapping; `DocumentTypeAliases` is available only on Content providers.
+settings. Product providers query the exported Product mappings; `DocumentTypeAliases` is available only on Content providers.
 
 Product providers default to `RequirePublishedPage = true`. An advanced search can
 opt out when its caller handles results without a published Umbraco page:

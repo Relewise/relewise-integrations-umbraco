@@ -27,7 +27,8 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
         long version,
         bool parentAdministrativeActions = true,
         ContentUpdate.UpdateKind? contentUpdateKind = null,
-        string[]? publishedCultures = null)
+        string[]? publishedCultures = null,
+        MappingDefinition? parentDefinition = null)
     {
         string[] cultures = publishedCultures ?? Cultures(source, operation);
         string id = configuration.GetContentId(source);
@@ -272,7 +273,8 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
                     operation,
                     version,
                     synchronize,
-                    publishedCultures: effective);
+                    publishedCultures: effective,
+                    parentDefinition: definition);
 
                 variant.Synchronize = synchronize && variant.Synchronize;
 
@@ -284,6 +286,29 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
 
                 result.Variants.Add(variant);
             }
+        }
+
+        if (definition.VariantSource != null)
+        {
+            IReadOnlyList<ProductVariant> variants = await definition.VariantSource(source, cultures, operation);
+            foreach (ProductVariant variant in variants)
+            {
+                if (result.Variants.Any(existing => existing.Id == variant.Id))
+                {
+                    throw new InvalidOperationException(
+                        $"Product '{id}' has multiple Variants with ID '{variant.Id}'.");
+                }
+
+                result.Variants.Add(new MappedEntity(
+                    source.Key, source.ContentType.Alias, variant.Id, variant, synchronize));
+            }
+
+            result.ReplaceExistingVariants = true;
+        }
+
+        if ((definition.ApplyDefaults ?? parentDefinition?.ApplyDefaults) is { } applyDefaults)
+        {
+            await applyDefaults(result, definition, source, cultures, operation);
         }
 
         if (definition.Mapper != null)

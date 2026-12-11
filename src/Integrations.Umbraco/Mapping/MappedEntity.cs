@@ -72,5 +72,5 @@ internal sealed class MappedEntity(
     }
 
     public ContentUpdate.UpdateKind? ContentUpdateKind { get; set; }
-    public bool ReplaceExistingVariants { get; init; }
+    public bool ReplaceExistingVariants { get; set; }
 }

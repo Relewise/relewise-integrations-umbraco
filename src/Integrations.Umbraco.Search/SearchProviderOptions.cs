@@ -34,7 +34,7 @@ public class SearchProviderOptions
     }
 
     /// <summary>
-    /// Register a query over the single Product mapping.
+    /// Register a query over the exported Product mappings.
     /// </summary>
     public void AddProductProvider(string providerAlias, Action<ProductSearchProviderOptions>? configure = null)
     {

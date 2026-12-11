@@ -15,7 +15,11 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-PACKAGES = ("Relewise.Integrations.Umbraco", "Relewise.Integrations.Umbraco.Search")
+PACKAGES_BY_MAJOR = {
+    "17": ("Integrations.Umbraco", "Integrations.Umbraco.Search"),
+    "18": ("Integrations.Umbraco", "Integrations.Umbraco.Search"),
+    "19": ("Integrations.Umbraco", "Integrations.Umbraco.Search", "Integrations.Umbraco.Commerce"),
+}
 SUPPORTED_MAJORS = ("17", "18", "19")
 OUTPUT = Path(os.environ.get("RELEASE_OUTPUT", "artifacts/release"))
 MANIFEST = "release-manifest.json"
@@ -120,11 +124,12 @@ def read_versions(xml, profiles):
 
 
 def package_entries(plan):
-    return [
-        {"id": package, "version": version, "file": f"{package}.{version}.nupkg"}
-        for version in plan["versions"].values()
-        for package in PACKAGES
-    ]
+    entries = []
+    for major, version in plan["versions"].items():
+        for folder in PACKAGES_BY_MAJOR[major]:
+            package = f"Relewise.{folder}"
+            entries.append({"id": package, "version": version, "file": f"{package}.{version}.nupkg"})
+    return entries
 
 
 def validate_manifest(manifest, plan):
@@ -202,7 +207,7 @@ def build(plan, major):
             ),
             flush=True,
         )
-    for folder in ("Integrations.Umbraco", "Integrations.Umbraco.Search"):
+    for folder in PACKAGES_BY_MAJOR[major]:
         print(
             run(
                 "dotnet",
