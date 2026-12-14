@@ -90,6 +90,8 @@ invariant. Product category ancestors skip unmapped folders.
 With `VariantsFromChildren()`, Variants must be direct children of their Product.
 The optional [Commerce package](commerce.md#choose-a-variant-source) also supports
 variants stored on the Product in the Umbraco Commerce Variants Editor.
+Use [`VariantsFromProperty` with `MapData`](commerce.md#map-custom-variant-element-properties)
+to export custom properties from each variant element.
 
 `AutoMap()` and mappings without `FromIndexField()` read published Umbraco properties
 and use property converters. The Search package's

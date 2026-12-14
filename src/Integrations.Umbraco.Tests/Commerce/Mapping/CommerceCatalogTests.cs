@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.Commerce;
+using Relewise.Integrations.Umbraco.Infrastructure.Extensions;
 using Relewise.Integrations.Umbraco.Mapping;
 using Relewise.Integrations.Umbraco.PropertyValueConverters;
 using Umbraco.Cms.Core.Models.PublishedContent;
@@ -25,6 +26,7 @@ using Umbraco.Commerce.Cms.Services;
 using Umbraco.Commerce.Core.Models;
 using Umbraco.Commerce.Core.Services;
 using CommerceConstants = Umbraco.Commerce.Cms.Constants;
+using ContentVariation = Umbraco.Cms.Core.Models.ContentVariation;
 using ProductVariant = Relewise.Client.DataTypes.ProductVariant;
 
 namespace Relewise.Integrations.Umbraco.Tests.Commerce.Mapping;
@@ -112,6 +114,68 @@ public class CommerceCatalogTests
         ProductUpdate empty = await MapAsync(services, cup);
         Assert.True(empty.ReplaceExistingVariants);
         Assert.Empty(empty.Variants!);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MapsEditorElementDataWithCoreConvertersBeforeCommerceDefaults(bool localizedEditor)
+    {
+        var key = Guid.NewGuid();
+        Mock<IPublishedProperty> editor = Editor();
+        editor.SetupGet(value => value.PropertyType.Variations)
+            .Returns(localizedEditor ? ContentVariation.Culture : ContentVariation.Nothing);
+
+        foreach (string culture in Cultures)
+        {
+            var material = new Mock<IPublishedProperty>();
+            material.SetupGet(value => value.Alias).Returns("material");
+            material.SetupGet(value => value.PropertyType.EditorAlias).Returns("Umbraco.TextBox");
+            material.SetupGet(value => value.PropertyType.Variations)
+                .Returns(localizedEditor ? ContentVariation.Nothing : ContentVariation.Culture);
+            material.Setup(value => value.GetValue(localizedEditor ? null : culture, segment: null))
+                .Returns(culture == "en-GB" ? "Clay" : "Ler");
+            var element = new Mock<IPublishedElement>();
+            element.Setup(value => value.GetProperty("material")).Returns(material.Object);
+            var item = new ProductVariantItem(key, element.Object, new ProductVariantConfig());
+            editor.Setup(value => value.GetValue(culture, segment: null))
+                .Returns(new ProductVariantCollection(_store, [item]));
+        }
+
+        IPublishedContent cup = Node("cup", editor.Object);
+        Snapshots(cup.Key, key, 18m, 192m);
+        await using ServiceProvider services = Services(options => options.MapProduct("cup", product =>
+            product.VariantsFromProperty("variants", variant =>
+            {
+                variant.MapData("material", field => field.DataKey = "Material");
+                variant.MapData("material", field =>
+                {
+                    field.DataKey = "sku";
+                    field.UseConverter<VariantSkuConverter>();
+                });
+            })));
+
+        ProductVariant mapped = Assert.Single((await MapAsync(services, cup)).Variants!);
+        Assert.Equal(["Clay", "Ler"], mapped.Data!["Material"]!.ValueAs<Multilingual>().Values!.Select(v => v.Text));
+        Assert.Equal(["cup-Clay", "cup-Ler"], mapped.Data["sku"]!.ValueAs<Multilingual>().Values!.Select(v => v.Text));
+        Assert.Equal("m", mapped.Data["size"]!.Value);
+        Assert.Equal(18m, mapped.SalesPrice!["GBP"]);
+    }
+
+    [Fact]
+    public async Task MissingElementPropertyFailsTheExport()
+    {
+        var key = Guid.NewGuid();
+        Mock<IPublishedProperty> editor = Editor();
+        editor.Setup(value => value.GetValue(It.IsAny<string>(), segment: null)).Returns(Collection(key));
+        IPublishedContent cup = Node("cup", editor.Object);
+        Snapshots(cup.Key, key, 18m, 192m);
+        await using ServiceProvider services = Services(options => options.MapProduct("cup", product =>
+            product.VariantsFromProperty("variants", variant => variant.MapData("material"))));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => MapAsync(services, cup));
+        Assert.Contains("material", error.Message);
     }
 
     [Theory]
@@ -336,6 +400,21 @@ public class CommerceCatalogTests
         {
             context.Entity.SalesPrice = new MultiCurrency("GBP", 99m);
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class VariantSkuConverter : IAsyncRelewisePropertyValueConverter
+    {
+        public bool CanHandle(RelewisePropertyConverterContext context)
+        {
+            return context.SourceElement?.GetProperty("material") == context.Property;
+        }
+
+        public ValueTask ConvertAsync(RelewisePropertyConverterContext context, CancellationToken token)
+        {
+            string alias = context.PublishedContent!.ContentType.Alias;
+            context.Add(context.Property.Alias, $"{alias}-{context.Property.GetValue<string>(context.Culture)}");
+            return default;
         }
     }
 }

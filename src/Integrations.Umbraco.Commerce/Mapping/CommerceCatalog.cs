@@ -11,6 +11,7 @@ using Umbraco.Commerce.Cms.PropertyEditors.VariantsEditor;
 using Umbraco.Commerce.Cms.Services;
 using Umbraco.Commerce.Core.Models;
 using Umbraco.Commerce.Core.Services;
+using Umbraco.Extensions;
 using CommerceConstants = Umbraco.Commerce.Cms.Constants;
 using ProductVariant = Relewise.Client.DataTypes.ProductVariant;
 
@@ -71,7 +72,8 @@ internal sealed class CommerceCatalog(
         IPublishedContent source,
         string alias,
         string[] cultures,
-        CancellationToken token)
+        IReadOnlyList<DataMapping> mappings,
+        MappingOperation operation)
     {
         IPublishedProperty property = source.GetProperty(alias)
             ?? throw new InvalidOperationException($"Variants property '{alias}' is missing on '{source.Key}'.");
@@ -91,7 +93,7 @@ internal sealed class CommerceCatalog(
         }
 
         Guid store = await StoreIdAsync(source);
-        var publishedByKey = new Dictionary<Guid, List<string>>();
+        var publishedByKey = new Dictionary<Guid, Dictionary<string, IPublishedElement>>();
 
         foreach (string culture in cultures)
         {
@@ -101,31 +103,28 @@ internal sealed class CommerceCatalog(
                     $"Cannot read Variants Editor '{alias}' on '{source.Key}' for '{culture}' in store '{store}'.");
             }
 
-            var seen = new HashSet<Guid>();
-
             foreach (ProductVariantItem item in collection)
             {
-                if (item.ContentKey == Guid.Empty || !seen.Add(item.ContentKey))
+                if (!publishedByKey.TryGetValue(item.ContentKey, out Dictionary<string, IPublishedElement>? elements))
+                {
+                    elements = [];
+                    publishedByKey.Add(item.ContentKey, elements);
+                }
+
+                if (item.ContentKey == Guid.Empty || !elements.TryAdd(culture, item.Content))
                 {
                     throw new InvalidOperationException(
                         $"Product '{source.Key}' has an invalid or repeated variant key '{item.ContentKey}'.");
                 }
-
-                if (!publishedByKey.TryGetValue(item.ContentKey, out List<string>? variantCultures))
-                {
-                    variantCultures = [];
-                    publishedByKey.Add(item.ContentKey, variantCultures);
-                }
-
-                variantCultures.Add(culture);
             }
         }
 
         var variants = new List<ProductVariant>(publishedByKey.Count);
-        foreach ((Guid key, List<string> variantCultures) in publishedByKey)
+        foreach ((Guid key, Dictionary<string, IPublishedElement> elements) in publishedByKey)
         {
+            string[] variantCultures = [.. elements.Keys];
             List<(string Culture, IProductSnapshot Snapshot)> snapshots =
-                await ReadAsync(store, source.Key, key, variantCultures, token);
+                await ReadAsync(store, source.Key, key, variantCultures, operation.CancellationToken);
             var variant = new ProductVariant(key.ToString("D"))
             {
                 DisplayName = Names(snapshots),
@@ -133,7 +132,20 @@ internal sealed class CommerceCatalog(
                 Data = new Dictionary<string, DataValue?>()
             };
 
-            AddData(EntityMapper.Data(variant), snapshots);
+            Dictionary<string, DataValue?> data = EntityMapper.Data(variant);
+            if (mappings.Count > 0)
+            {
+                await EntityMapper.MapDataAsync(
+                    data,
+                    mappings,
+                    source,
+                    variantCultures,
+                    operation,
+                    culture => elements[culture],
+                    property.PropertyType.VariesByCulture());
+            }
+
+            AddData(data, snapshots);
             variants.Add(variant);
         }
 

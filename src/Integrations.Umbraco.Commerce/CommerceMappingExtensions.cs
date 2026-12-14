@@ -33,6 +33,18 @@ public static class CommerceMappingExtensions
     /// </summary>
     public static void VariantsFromProperty(this ProductMappingBuilder product, string alias)
     {
+        product.VariantsFromProperty(alias, configure: null);
+    }
+
+    /// <summary>
+    /// Export Commerce editor variants and map additional Data from each variant element.
+    /// Explicit Data keys take precedence over Commerce defaults.
+    /// </summary>
+    public static void VariantsFromProperty(
+        this ProductMappingBuilder product,
+        string alias,
+        Action<VariantElementMappingBuilder>? configure)
+    {
         ArgumentNullException.ThrowIfNull(product);
         ArgumentException.ThrowIfNullOrWhiteSpace(alias);
 
@@ -41,8 +53,17 @@ public static class CommerceMappingExtensions
             throw new InvalidOperationException("A Variant mapping is already configured.");
         }
 
+        var builder = new VariantElementMappingBuilder();
+        configure?.Invoke(builder);
+        MappingDefinition definition = builder.Definition;
+        definition.Validate();
+        if (definition.RequiresPreparedFields)
+        {
+            throw new InvalidOperationException("Variant elements cannot use Search index fields.");
+        }
+
         product.Definition.VariantSource = (source, cultures, operation) =>
             operation.Resolve<CommerceCatalog>()
-                .ReadVariantsAsync(source, alias, cultures, operation.CancellationToken);
+                .ReadVariantsAsync(source, alias, cultures, definition.DataMappings, operation);
     }
 }

@@ -44,7 +44,15 @@ internal class RelewisePropertyConverter(
     {
         if (provider == null)
         {
-            return (await ConvertPropertiesAsync(properties, cultures, null, null, null, null, token)).Data;
+            return (await ConvertPropertiesAsync(
+                properties,
+                cultures,
+                publishedContent: null,
+                sourceElement: null,
+                services: null,
+                selected: null,
+                localizedElement: null,
+                token)).Data;
         }
 
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
@@ -52,10 +60,11 @@ internal class RelewisePropertyConverter(
         return (await ConvertPropertiesAsync(
             properties,
             cultures,
-            null,
-            null,
+            publishedContent: null,
+            sourceElement: null,
             scope.ServiceProvider,
-            null,
+            selected: null,
+            localizedElement: null,
             token)).Data;
     }
 
@@ -72,7 +81,8 @@ internal class RelewisePropertyConverter(
             publishedContent,
             sourceElement,
             services,
-            null,
+            selected: null,
+            localizedElement: null,
             token)).Data;
     }
 
@@ -89,7 +99,8 @@ internal class RelewisePropertyConverter(
             publishedContent,
             sourceElement,
             services,
-            null,
+            selected: null,
+            localizedElement: null,
             token)).Data;
     }
 
@@ -99,7 +110,8 @@ internal class RelewisePropertyConverter(
         IPublishedProperty property,
         string[] cultures,
         MappingOperation operation,
-        IAsyncRelewisePropertyValueConverter? selected)
+        IAsyncRelewisePropertyValueConverter? selected,
+        Func<string, IPublishedElement>? localizedElement = null)
     {
         return ConvertPropertiesAsync(
             [property],
@@ -108,6 +120,7 @@ internal class RelewisePropertyConverter(
             sourceElement,
             operation.Services,
             selected,
+            localizedElement,
             operation.CancellationToken);
     }
 
@@ -118,6 +131,7 @@ internal class RelewisePropertyConverter(
         IPublishedElement? sourceElement,
         IServiceProvider? services,
         IAsyncRelewisePropertyValueConverter? selected,
+        Func<string, IPublishedElement>? localizedElement,
         CancellationToken token)
     {
         if (properties == null)
@@ -140,7 +154,7 @@ internal class RelewisePropertyConverter(
 
         foreach (IPublishedProperty property in properties)
         {
-            if (property.PropertyType.VariesByCulture())
+            if (localizedElement != null || property.PropertyType.VariesByCulture())
             {
                 var localizedProperties = new Dictionary<string, Dictionary<string, DataValue?>>();
 
@@ -148,12 +162,18 @@ internal class RelewisePropertyConverter(
                 {
                     var localizedDataKeys = new Dictionary<string, DataValue?>();
 
+                    IPublishedElement? element = localizedElement?.Invoke(culture) ?? sourceElement;
+                    IPublishedProperty localizedProperty = localizedElement == null
+                        ? property
+                        : element!.GetProperty(property.Alias) ?? throw new InvalidOperationException(
+                            $"Source property '{property.Alias}' does not exist on '{element.Key}' for '{culture}'.");
+
                     handled |= await ConvertPropertyValueAsync(
-                        property,
+                        localizedProperty,
                         culture,
                         localizedDataKeys,
                         publishedContent,
-                        sourceElement,
+                        element,
                         services,
                         selected,
                         token);

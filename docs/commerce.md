@@ -34,7 +34,11 @@ options.MapProduct("tea", product =>
 options.MapProduct("cup", product =>
 {
     product.MapCommerceFields();
-    product.VariantsFromProperty("variants");
+    product.VariantsFromProperty("variants", variant =>
+    {
+        variant.MapData("material");
+        variant.MapData("ean", field => field.DataKey = "EAN");
+    });
     product.MapData("careInstructions");
 });
 ```
@@ -52,6 +56,31 @@ Choose one source per product mapping. You can use both approaches in the same c
 When the product's administrative policy allows synchronization, publishing an empty
 Variants Editor collection removes the last exported variant. A missing property, incompatible
 editor, invalid configuration or failed read raises a mapping error and preserves existing variants.
+
+### Map custom variant element properties
+
+In the cup example, each variant gets its own `material` and `EAN` Data values. The aliases
+`material` and `ean` belong to the variant element type configured on the Variants Editor.
+The parent cup supplies `careInstructions`. Omit the callback to export only Commerce defaults.
+
+`variant.MapData` uses Core's [Data mapping and converters](entity-mapping.md). It selects a
+converter automatically unless you specify one. For example, if your site provides an
+`EanConverter` implementing `IAsyncRelewisePropertyValueConverter`, replace the `ean` line with
+the following mapping.
+
+```csharp
+variant.MapData("ean", field =>
+{
+    field.DataKey = "EAN";
+    field.UseConverter<EanConverter>();
+});
+```
+
+Converters receive the variant element as `SourceElement` and the parent product as
+`PublishedContent`. Localized values use the cultures in which that variant appears.
+Explicit Data keys override Commerce defaults, including attribute aliases. A missing
+mapped property fails the export. The callback supports element Data only. Variant IDs,
+names and prices still come from the element key and Commerce snapshot.
 
 ### Map Commerce fields and prices
 
