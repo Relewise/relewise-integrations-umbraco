@@ -38,7 +38,7 @@ The integration package provides entity mapping, publication exports, view track
 dashboard. The Search package uses the same mappings and replaces notification-based
 exports when `ConfigureSearch()` is called. Installing it alone does not change indexing.
 
-For Umbraco Commerce 19, the optional [Commerce package](docs/commerce.md) maps catalog fields
+For Umbraco Commerce 17, 18 and 19, the optional [Commerce package](docs/commerce.md) maps catalog fields
 and variants and tracks baskets and purchases using your site's `IRelewiseUserLocator`.
 
 If you are starting a new site, create it using the

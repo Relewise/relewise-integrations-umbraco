@@ -1,6 +1,6 @@
 ---
 name: publish-release
-description: Assess and publish coordinated Core/Search NuGet releases for selected Umbraco majors. Compare each profile with its last published source, recommend version changes, deliver missing version bumps through a PR, validate without publishing, and publish or retry approved releases. Do not use for ordinary dependency upgrades or publish merely because this skill is loaded.
+description: Assess and publish coordinated Core/Search/Commerce NuGet releases for selected Umbraco majors. Compare each profile with its last published source, recommend version changes, deliver missing version bumps through a PR, validate without publishing, and publish or retry approved releases. Do not use for ordinary dependency upgrades or publish merely because this skill is loaded.
 ---
 
 # Publish a release
@@ -21,7 +21,7 @@ or supply workflow inputs. Choose the tag and write release notes based on the a
    A release assessment recommends scope and versions without editing files or publishing anything.
    Resolve the requested majors; distinguish an explicit v17-only request from a request to release all affected majors.
    Inspect `Directory.Build.props` and the selected package projects. Each profile shares one version across
-   its packages. Commerce is included only for Umbraco 19.
+   its packages. All profiles include Core, Search and Commerce.
 2. For each candidate major, find the latest relevant NuGet versions of all its package IDs, including unlisted versions
    and partially published releases. Read the published nuspec's repository commit and the corresponding GitHub release
    manifest when available. Older releases use numeric tags; verify their source against Git history if the nuspec lacks
@@ -31,7 +31,7 @@ or supply workflow inputs. Choose the tag and write release notes based on the a
    warrant a package release, but packaged README/license/assets can change package contents. Do not infer impact solely
    from changed paths or assume a common commit means all profiles are affected. If a baseline cannot be established,
    report the uncertainty and resolve it before claiming a profile is unaffected.
-4. Present a compact table: major, published Core/Search versions, proposed version, change impact and release/skip reason.
+4. Present a compact table: major, published Core/Search/Commerce versions, proposed version, change impact and release/skip reason.
    Recommend a patch for compatible fixes or a minor for compatible features. Check public API compatibility; flag breaking
    changes rather than disguising them as a minor. Versions need not have matching minor/patch numbers across majors.
    Respect explicit scope: do not add other majors to a v17-only publication; flag any shared changes still awaiting release.

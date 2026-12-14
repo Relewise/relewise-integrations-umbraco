@@ -1,6 +1,6 @@
-# Relewise for Umbraco Commerce 19
+# Relewise for Umbraco Commerce
 
-Install `Relewise.Integrations.Umbraco.Commerce` in an Umbraco 19 / Umbraco Commerce 19 site. Configure Core with `AddRelewise` and the site's Relewise dataset credentials. Use the catalog mapping, behavioral tracking, or both. Installing the package adds no mappings or handlers. The Search package is optional.
+Install the major version of `Relewise.Integrations.Umbraco.Commerce` that matches your CMS and Umbraco Commerce versions (17, 18 or 19). Configure Core with `AddRelewise` and the site's Relewise dataset credentials. Use the catalog mapping, behavioral tracking, or both. Installing the package adds no mappings or handlers. The Search package is optional.
 
 ## Catalog mapping
 

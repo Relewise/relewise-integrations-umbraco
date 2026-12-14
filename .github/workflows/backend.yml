@@ -50,7 +50,7 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
-      - name: Test integration and Search on Umbraco ${{ matrix.major }}
+      - name: Test Core, Search and Commerce on Umbraco ${{ matrix.major }}
         run: >-
           dotnet test src/Integrations.Umbraco.Tests/Integrations.Umbraco.Tests.csproj
           --configuration Release -p:UmbracoMajorVersion=${{ matrix.major }}
@@ -63,4 +63,9 @@ jobs:
       - name: Pack Search
         run: >-
           dotnet pack src/Integrations.Umbraco.Search/Integrations.Umbraco.Search.csproj
+          --configuration Release -p:UmbracoMajorVersion=${{ matrix.major }} --no-build
+
+      - name: Pack Commerce
+        run: >-
+          dotnet pack src/Integrations.Umbraco.Commerce/Integrations.Umbraco.Commerce.csproj
           --configuration Release -p:UmbracoMajorVersion=${{ matrix.major }} --no-build

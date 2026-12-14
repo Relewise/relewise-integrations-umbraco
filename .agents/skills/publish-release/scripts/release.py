@@ -15,11 +15,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
-PACKAGES_BY_MAJOR = {
-    "17": ("Integrations.Umbraco", "Integrations.Umbraco.Search"),
-    "18": ("Integrations.Umbraco", "Integrations.Umbraco.Search"),
-    "19": ("Integrations.Umbraco", "Integrations.Umbraco.Search", "Integrations.Umbraco.Commerce"),
-}
+PACKAGES = ("Integrations.Umbraco", "Integrations.Umbraco.Search", "Integrations.Umbraco.Commerce")
 SUPPORTED_MAJORS = ("17", "18", "19")
 OUTPUT = Path(os.environ.get("RELEASE_OUTPUT", "artifacts/release"))
 MANIFEST = "release-manifest.json"
@@ -125,8 +121,8 @@ def read_versions(xml, profiles):
 
 def package_entries(plan):
     entries = []
-    for major, version in plan["versions"].items():
-        for folder in PACKAGES_BY_MAJOR[major]:
+    for version in plan["versions"].values():
+        for folder in PACKAGES:
             package = f"Relewise.{folder}"
             entries.append({"id": package, "version": version, "file": f"{package}.{version}.nupkg"})
     return entries
@@ -207,7 +203,7 @@ def build(plan, major):
             ),
             flush=True,
         )
-    for folder in PACKAGES_BY_MAJOR[major]:
+    for folder in PACKAGES:
         print(
             run(
                 "dotnet",
@@ -318,7 +314,7 @@ def stage(plan, manifest):
     versions = plan["versions"]
     title = " / ".join(f"v{versions[major]}" for major in sorted(versions, key=int, reverse=True))
     rows = "\n".join(f"| {major} | `{version}` |" for major, version in versions.items())
-    body = f"{notes}\n\nBoth Core and Search are released for these profiles:\n\n| Umbraco | Package version |\n| --- | --- |\n{rows}\n"
+    body = f"{notes}\n\nCore, Search and Commerce are released for these profiles:\n\n| Umbraco | Package version |\n| --- | --- |\n{rows}\n"
     body_file = OUTPUT / "notes.md"
     body_file.write_text(body, encoding="utf-8")
     run(

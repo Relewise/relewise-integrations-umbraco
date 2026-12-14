@@ -1,3 +1,6 @@
+#if UMBRACO17
+using Examine;
+#endif
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Relewise.Client.DataTypes;
@@ -5,8 +8,17 @@ using Relewise.Integrations.Umbraco.Commerce;
 using Relewise.Integrations.Umbraco.Mapping;
 using Relewise.Integrations.Umbraco.PropertyValueConverters;
 using Umbraco.Cms.Core.Models.PublishedContent;
+#if UMBRACO17
+using Umbraco.Cms.Core.PublishedCache;
+#endif
 using Umbraco.Cms.Core.Routing;
+#if UMBRACO17
+using Umbraco.Cms.Core.Services;
+#endif
 using Umbraco.Cms.Core.Services.Navigation;
+#if UMBRACO17
+using Umbraco.Cms.Core.Web;
+#endif
 using Umbraco.Commerce.Cms.Models;
 using Umbraco.Commerce.Cms.PropertyEditors.VariantsEditor;
 using Umbraco.Commerce.Cms.Services;
@@ -113,7 +125,7 @@ public class CommerceCatalogTests
             compatible: failure != "invalid editor",
             configured: failure != "invalid configuration");
         ProductVariantCollection duplicates = Collection(variant, variant);
-        property.Setup(value => value.GetValue(It.IsAny<string>(), segment: null))
+        property.Setup<object?>(value => value.GetValue(It.IsAny<string>(), segment: null))
             .Returns(failure == "conversion failed" ? null : duplicates);
         IPublishedContent source = Node("cup", failure == "missing" ? null : property.Object);
         await using ServiceProvider services =
@@ -159,6 +171,23 @@ public class CommerceCatalogTests
         services.AddSingleton(stores.Object);
         services.AddSingleton(currency.Object);
         services.AddSingleton(_products.Object);
+#if UMBRACO17
+        // Umbraco 17 resolves these eagerly when FriendlyPublishedContentExtensions initializes.
+        services.AddOptions();
+        services.AddSingleton(Mock.Of<IDomainCache>());
+        services.AddSingleton(Mock.Of<IPublishedContentCache>());
+        services.AddSingleton(Mock.Of<IMediaNavigationQueryService>());
+        services.AddSingleton(Mock.Of<IPublishedModelFactory>());
+        services.AddSingleton(Mock.Of<IUserService>());
+        services.AddSingleton(Mock.Of<IUmbracoContextAccessor>());
+        services.AddSingleton(Mock.Of<ISiteDomainMapper>());
+        services.AddSingleton(Mock.Of<IExamineManager>());
+        services.AddSingleton(Mock.Of<IFileService>());
+        services.AddSingleton(Mock.Of<IContentTypeService>());
+        services.AddSingleton(Mock.Of<IPublishedValueFallback>());
+        services.AddSingleton(Mock.Of<IMediaTypeService>());
+        services.AddSingleton(Mock.Of<IMemberTypeService>());
+#endif
         services.AddSingleton(Mock.Of<IVariationContextAccessor>());
         var urls = new Mock<IPublishedUrlProvider>();
         urls.Setup(provider => provider.GetUrl(
