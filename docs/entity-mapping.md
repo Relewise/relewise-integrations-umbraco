@@ -73,14 +73,23 @@ Configure Umbraco's canonical domains and
 `Umbraco:CMS:WebRouting:UmbracoApplicationUrl` for background exports. Without a
 configured site URL, Umbraco may resolve absolute URLs against its fallback host.
 
-Multiple `MapContent` registrations are allowed for different Document Types.
-`MapProduct`, `MapBrand`, `MapProductCategory`, and `MapContentCategory` each allow one
-registration. A Document Type has one target. Canonical IDs must identify distinct
-entities; duplicate IDs are rejected within an export batch/full rebuild. Delta
+Several Umbraco Document Types can represent products in the same Relewise catalog.
+For example, tea and cups can have different fields and variant structures. Register
+`MapProduct` once per distinct Document Type alias and configure each mapping independently.
+This works in Core without the Commerce package.
+
+`MapContent` also supports multiple Document Types. Each Document Type has one target.
+`MapBrand`, `MapProductCategory` and `MapContentCategory` each allow one registration.
+
+Canonical IDs must identify distinct entities across mappings. An export batch or full
+rebuild rejects duplicate IDs. Delta
 exports do not maintain a cross-batch identity registry. Brand identity comparisons follow Relewise's case-insensitive
 Brand behavior. Brand and additional-Category picker properties must be culture and segment
-invariant. Product category ancestors skip unmapped folders; Variants must be
-direct children of their Product.
+invariant. Product category ancestors skip unmapped folders.
+
+With `VariantsFromChildren()`, Variants must be direct children of their Product.
+The optional [Commerce package](commerce.md#choose-a-variant-source) also supports
+variants stored on the Product in the Umbraco Commerce Variants Editor.
 
 `AutoMap()` and mappings without `FromIndexField()` read published Umbraco properties
 and use property converters. The Search package's

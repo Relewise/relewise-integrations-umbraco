@@ -17,8 +17,12 @@ Search is optional. Enable either or both features below.
 
 ## Map products and variants
 
-In your `AddRelewise` callback, register each product document type by alias. Choose one variant
-source per product type. Here, tea uses child nodes and cups use the Commerce Variants Editor.
+A store can model tea and cups as different Umbraco document types while selling both as
+products. Core supports a separate `MapProduct` registration for each distinct alias, so each
+type can have its own fields, ID rules and variant source.
+
+In this `AddRelewise` callback, tea has a child node for each pack size. Cups store their
+variants on the cup itself and also export care instructions.
 
 ```csharp
 options.MapProduct("tea", product =>
@@ -35,31 +39,55 @@ options.MapProduct("cup", product =>
 });
 ```
 
-`MapCommerceFields()` sets the display name for each published culture and populates
+### Choose a variant source
+
+Choose one source per product mapping. You can use both approaches in the same catalog.
+
+- **Child nodes** — `VariantsFromChildren("packSize")` selects direct children by document
+  type alias. Core uses the configured child ID rules for each variant.
+- **Umbraco Commerce Variants Editor** — `VariantsFromProperty("variants")` reads the
+  property by alias. Each editor item becomes a variant with its element key as the GUID
+  identifier. No child nodes are required.
+
+When the product's administrative policy allows synchronization, publishing an empty
+Variants Editor collection removes the last exported variant. A missing property, incompatible
+editor, invalid configuration or failed read raises a mapping error and preserves existing variants.
+
+### Map Commerce fields and prices
+
+`MapCommerceFields()` reads the Commerce product snapshot for the store and each published
+culture. It sets the localized display name and populates
 `SalesPrice` with the effective price in each currency. It also adds `sku`, `isGiftCard`,
 available images (`image`) and variant attributes keyed by alias to Relewise Data.
 
-Commerce calculates variant prices. Products keep their own prices by default. To show a
+Commerce resolves fixed, inherited and adjusted variant prices. Products keep their own prices by default. To show a
 “from” price, use `MapCommerceFields(useLowestVariantPrice: true)` to select the lowest mapped
 variant price per currency. Explicit field mappings take precedence regardless of registration
 order. Your custom mapper runs last.
 
-Child variants follow Core's ID rules. Variants Editor items use their element keys as GUIDs.
-When the product's administrative policy allows synchronization, clearing the editor also
-removes the last exported variant. A failed read reports a mapping error and leaves existing
-variants intact.
+Use Core mappings for brands, categories and editorial fields. The same mappings apply to
+publication exports, dashboard exports and indexing through the optional Search package.
 
 ## Track baskets and purchases
 
 Call `commerce.AddRelewiseTracking()` in your `AddUmbracoCommerce` callback. Disable any other
 handlers that send the same events to Relewise to avoid duplicates.
 
-- **Basket changes** send the full basket once the transaction commits. Removing the last
-  item sends an empty basket. Rollbacks, address-only edits and identity-only saves send no cart.
-- **Order finalization** sends a purchase with the Commerce order number, currency, quantities,
-  line totals and merchandise subtotal excluding tax.
+### When events are sent
 
-Delivery is best effort. The integration logs failures and does not queue or retry events.
+- **Basket changes** — On `OrderSavingNotification`, the integration captures the previous
+  basket. If Commerce saves the order several times in one transaction, the integration
+  compares the original basket with the final committed basket. A change to products,
+  variants, quantities, line totals, currency or merchandise subtotal sends one full cart.
+  Removing the last line sends an empty cart.
+- **Purchases** — On `OrderFinalizedNotification`, the integration reads the committed order
+  and sends its order number, currency, quantities, line totals and merchandise subtotal.
+  Monetary amounts exclude tax. Finalization sends no additional cart.
+
+Rollbacks, address-only edits and identity-only saves send no cart. Delivery is best effort.
+Tracking has a two-second timeout. Failures are logged with the event type and internal order ID.
+The integration does not automatically retry a timed-out purchase because it may already
+have reached Relewise.
 
 ### Identify the shopper before payment
 
