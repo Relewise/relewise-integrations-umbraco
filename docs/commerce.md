@@ -35,11 +35,29 @@ ProductAndVariantId[] seeds = order.OrderLines.Select(lineIds.Resolve).ToArray()
 
 The default resolver uses Core's configured Product IDs. It resolves a child sold as a standalone Commerce product to its parent Product and child Variant IDs. Variants Editor order lines use the parent reference and element key. Unmapped product references pass through for external catalogs.
 
-The package uses the site's `IRelewiseUserLocator`. Return a stable temporary ID for guests who permit tracking and a stable authenticated ID for signed-in shoppers. On login, make the guest's existing temporary ID available to the login handler. Return the same authenticated ID for subsequent views, searches and recommendations. By default, the package uses the Umbraco member key at login and the Commerce `CustomerInfo.CustomerReference` at verified checkout assignment. Register `IRelewiseCustomerIdResolver` when either reference needs translating. Its output must match the locator's authenticated ID.
+### Visitor identity and payment callbacks
 
-A billing email alone leaves the shopper on the guest identity path. When the locator returns a user without a temporary or authenticated ID, Commerce tracking skips that visit. The order stores its captured identifiers in server-side properties for use by a payment callback without an HTTP context. Checkout assignment affects the order's identity. Website sign-in remains under the site's control.
+Use the same request-scoped `IRelewiseUserLocator` as views, searches and recommendations.
+Commerce creates no visitor cookies and never derives a Relewise ID from a member key,
+Commerce customer reference or billing email.
 
-The tracking package uses a protected session cookie to remember the customer linked to a temporary ID in the current browser session. Keep the temporary ID through the first login or verified assignment. The site locator must rotate that ID on logout or account switch, and apply the site's consent policy. The package checks both the browser binding and the order's stored binding to avoid relinking a temporary ID to a different customer.
+On each storefront basket save, Commerce stores the locator's authenticated ID or, if absent,
+its temporary ID in server-side order properties. If both are present, only the authenticated
+ID is used. Returning `User.Anonymous()` (the default) clears earlier IDs on that save and
+suppresses cart and purchase tracking. Background saves without an HTTP context preserve
+the stored identity. Finalization uses the committed order, even when the payment provider
+calls back without a browser session.
+
+Your website owns consent, sign-in and identity linking. If you want to connect guest history
+to a verified customer, send `new UserUpdate(User.ByAuthenticatedId(authenticatedId, temporaryId))`
+once from your site's identification flow when both IDs are available and consent permits.
+Keep the authenticated ID consistent across your site and rotate the temporary ID on logout
+or account switch. Commerce sends no `UserUpdate`.
+
+After login, checkout identification, logout or a consent change, make the updated identity
+available through the locator and save the basket **before starting payment**. This also applies
+when your checkout identifies a customer without signing them in. Assignment alone leaves
+the Relewise identity unchanged. An identity-only save updates the order without sending a cart.
 
 Cart tracking sends the full merchandise basket after commit, including an empty basket after removing the last line. Orders use Commerce's order number, currency and merchandise totals excluding tax. Delivery is best effort with a bounded timeout. Failed events are logged with their event type and internal order ID when available. There is no delivery queue or replay of an ambiguous purchase timeout.
 

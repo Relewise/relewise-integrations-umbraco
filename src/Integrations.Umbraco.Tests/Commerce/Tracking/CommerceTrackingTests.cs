@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -22,86 +21,95 @@ public class CommerceTrackingTests
     private readonly Guid _currencyId = Guid.NewGuid();
     private readonly Mock<IOrderService> _orders = new();
     private readonly Mock<IRelewiseUserLocator> _locator = new();
-    private readonly Mock<IRelewiseCustomerIdResolver> _customers = new();
     private readonly HttpContextAccessor _http = new();
     private readonly List<Trackable> _events = [];
 
-    [Fact]
-    public async Task MemberLoginLinksTheExistingTemporaryIdOnlyOnceAcrossAccountSwitch()
+    [Theory]
+    [InlineData("guest", null)]
+    [InlineData(null, "crm-42")]
+    [InlineData("guest", "crm-42")]
+    public async Task LocatorAloneDeterminesCartAndCallbackIdentity(string? temporary, string? authenticated)
     {
         _http.HttpContext = new DefaultHttpContext();
-        _locator.Setup(locator => locator.GetUserAsync()).ReturnsAsync(User.ByTemporaryId("visitor"));
-        var first = Guid.NewGuid();
-        var second = Guid.NewGuid();
-        _customers.Setup(resolver => resolver.ResolveAsync(first.ToString("D"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("account-1");
-        _customers.Setup(resolver => resolver.ResolveAsync(second.ToString("D"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("account-2");
+        User user = authenticated == null
+            ? User.ByTemporaryId(temporary!)
+            : temporary == null
+                ? User.ByAuthenticatedId(authenticated)
+                : User.ByAuthenticatedId(authenticated, temporary);
+        _locator.Setup(locator => locator.GetUserAsync()).ReturnsAsync(user);
         CommerceTracking tracking = Tracking();
+        OrderState state = BasketState(quantity: 1m, lineTotal: 42m, subtotal: 39m);
+        CommerceTestEntities.Set(state, nameof(OrderState.CustomerReference), "commerce-customer");
 
-        await tracking.MemberLoginAsync(first, CancellationToken.None);
-        await tracking.MemberLoginAsync(first, CancellationToken.None);
-        await tracking.MemberLoginAsync(second, CancellationToken.None);
-
-        var update = Assert.IsType<UserUpdate>(Assert.Single(_events));
-        Assert.Equal("visitor", update.User!.TemporaryId);
-        Assert.Equal("account-1", update.User!.AuthenticatedId);
-        Assert.Single(_http.HttpContext.Response.Headers.SetCookie);
-    }
-
-    [Fact]
-    public async Task NoLinkWhenLocatorIsAnonymous()
-    {
-        _http.HttpContext = new DefaultHttpContext();
-        _locator.Setup(locator => locator.GetUserAsync()).ReturnsAsync(User.Anonymous());
-        CommerceTracking tracking = Tracking();
-
-        await tracking.MemberLoginAsync(Guid.NewGuid(), CancellationToken.None);
-
-        Assert.Empty(_events);
+        OrderReadOnly saved = await SaveIdentityAsync(tracking, state);
+        Assert.True(Assert.Single(saved.Properties).Value.IsServerSideOnly);
         Assert.Equal(0, _http.HttpContext.Response.Headers.SetCookie.Count);
+        _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
+        await tracking.SendCartAsync(_orderId, previous: null, CancellationToken.None);
+
+        _http.HttpContext = null;
+        Assert.Empty(await tracking.IdentityChangesAsync(saved, CancellationToken.None));
+        await tracking.FinalizedAsync(saved, CancellationToken.None);
+
+        Assert.Collection(
+            _events,
+            item => CheckUser(Assert.IsType<Cart>(item).User!),
+            item => CheckUser(Assert.IsType<RelewiseOrder>(item).User!));
+        _locator.Verify(locator => locator.GetUserAsync(), Times.Once);
+
+        void CheckUser(User actual)
+        {
+            Assert.Equal(authenticated, actual.AuthenticatedId);
+            Assert.Equal(authenticated == null ? temporary : null, actual.TemporaryId);
+        }
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CheckoutLinksOnceAndPurchasesUseTheResolvedCustomer(bool linkedAtLogin)
+    public async Task LatestBasketSaveReplacesOrClearsPreviousIdentity(bool anonymous)
     {
         _http.HttpContext = new DefaultHttpContext();
-        var member = Guid.NewGuid();
-        _locator.Setup(locator => locator.GetUserAsync()).ReturnsAsync(User.ByTemporaryId("guest"));
-        _customers.Setup(resolver => resolver.ResolveAsync(member.ToString("D"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("account-1");
-        OrderReadOnly saved = Basket(
-            quantity: 1m,
-            lineTotal: 42m,
-            subtotal: 39m,
-            signedIn: true,
-            assignment: member.ToString("D"));
-        _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
+        _locator.SetupSequence(locator => locator.GetUserAsync())
+            .ReturnsAsync(User.ByTemporaryId("guest"))
+            .ReturnsAsync(User.ByAuthenticatedId("account-1"))
+            .ReturnsAsync(anonymous ? User.Anonymous() : User.ByTemporaryId("new-guest"));
         CommerceTracking tracking = Tracking();
+        OrderState state = BasketState(quantity: 1m, lineTotal: 42m, subtotal: 39m);
 
-        if (linkedAtLogin)
-        {
-            await tracking.MemberLoginAsync(member, CancellationToken.None);
-        }
-
-        await tracking.AssignedAsync(_orderId, "superseded-reference", CancellationToken.None);
-        await tracking.AssignedAsync(_orderId, member.ToString("D"), CancellationToken.None);
-        await tracking.AssignedAsync(_orderId, member.ToString("D"), CancellationToken.None);
+        await SaveIdentityAsync(tracking, state);
+        OrderReadOnly signedIn = await SaveIdentityAsync(tracking, state);
+        Assert.Equal("account-1", signedIn.Properties["rwCommerceAuthenticatedId"].Value);
+        Assert.Equal(string.Empty, signedIn.Properties["rwCommerceTemporaryId"].Value);
+        OrderReadOnly saved = await SaveIdentityAsync(tracking, state);
+        _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
 
         _http.HttpContext = null;
-        await tracking.FinalizedAsync(saved, CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, previous: null, CancellationToken.None);
+        await tracking.FinalizedAsync(signedIn, CancellationToken.None);
 
-        Assert.Collection(
-            _events,
-            trackable =>
-            {
-                var update = Assert.IsType<UserUpdate>(trackable);
-                Assert.Equal("guest", update.User!.TemporaryId);
-                Assert.Equal("account-1", update.User.AuthenticatedId);
-            },
-            trackable => Assert.Equal("account-1", Assert.IsType<RelewiseOrder>(trackable).User!.AuthenticatedId));
+        if (anonymous)
+        {
+            Assert.Empty(_events);
+        }
+        else
+        {
+            Assert.Collection(
+                _events,
+                item => Assert.Equal("new-guest", Assert.IsType<Cart>(item).User!.TemporaryId),
+                item => Assert.Equal("new-guest", Assert.IsType<RelewiseOrder>(item).User!.TemporaryId));
+        }
+    }
+
+    private static async Task<OrderReadOnly> SaveIdentityAsync(CommerceTracking tracking, OrderState state)
+    {
+        var order = CommerceTestEntities.Create<OrderReadOnly>(state);
+        foreach ((string key, PropertyValue value) in await tracking.IdentityChangesAsync(order, CancellationToken.None))
+        {
+            state.Properties[key] = value;
+        }
+
+        return CommerceTestEntities.Create<OrderReadOnly>(state);
     }
 
     [Fact]
@@ -169,15 +177,14 @@ public class CommerceTrackingTests
             .Returns(Task.CompletedTask);
         var export = new Mock<IExportContentService>();
         export.Setup(value => value.GetTrackerOrNull()).Returns(tracker.Object);
-        var visitor = new VisitorIdentity(_locator.Object, _http, new EphemeralDataProtectionProvider());
 
         return new CommerceTracking(
             Mock.Of<IUnitOfWorkProvider>(),
             _orders.Object,
             currencies.Object,
             new OrderLineIdResolverStub(),
-            _customers.Object,
-            visitor,
+            _locator.Object,
+            _http,
             export.Object,
             NullLogger<CommerceTracking>.Instance);
     }
@@ -186,8 +193,17 @@ public class CommerceTrackingTests
         decimal quantity,
         decimal lineTotal,
         decimal subtotal,
-        bool signedIn = false,
-        string? assignment = null)
+        bool signedIn = false)
+    {
+        OrderState state = BasketState(quantity, lineTotal, subtotal);
+        state.Properties.Add(
+            signedIn ? "rwCommerceAuthenticatedId" : "rwCommerceTemporaryId",
+            new PropertyValue(signedIn ? "account-1" : "guest", isServerSideOnly: true));
+
+        return CommerceTestEntities.Create<OrderReadOnly>(state);
+    }
+
+    private OrderState BasketState(decimal quantity, decimal lineTotal, decimal subtotal)
     {
         var state = CommerceTestEntities.Create<OrderState>(arguments: [_storeId, _orderId, _currencyId, false]);
         OrderSubtotalPrice subtotalPrice = OrderSubtotalPrice.ZeroValue(_currencyId);
@@ -195,17 +211,6 @@ public class CommerceTrackingTests
             subtotalPrice, nameof(OrderSubtotalPrice.Value), new Price(subtotal, 10m, _currencyId));
         CommerceTestEntities.Set(state, nameof(OrderState.SubtotalPrice), subtotalPrice.AsReadOnly());
         CommerceTestEntities.Set(state, nameof(OrderState.OrderNumber), "acceptance-order");
-        state.Properties.Add("rwCommerceTemporaryId", new PropertyValue("guest", isServerSideOnly: true));
-        if (signedIn)
-        {
-            state.Properties.Add("rwCommerceAuthenticatedId", new PropertyValue("account-1", isServerSideOnly: true));
-        }
-
-        if (assignment != null)
-        {
-            CommerceTestEntities.Set(state, nameof(OrderState.CustomerReference), assignment);
-            state.Properties.Add("rwCommerceAssignmentLink", new PropertyValue(assignment, isServerSideOnly: true));
-        }
 
         if (quantity > 0m)
         {
@@ -219,7 +224,7 @@ public class CommerceTrackingTests
             state.OrderLines.Add(line);
         }
 
-        return CommerceTestEntities.Create<OrderReadOnly>(state);
+        return state;
     }
 
     private sealed class OrderLineIdResolverStub : IRelewiseOrderLineIdResolver

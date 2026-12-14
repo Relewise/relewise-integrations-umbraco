@@ -39,7 +39,7 @@ dashboard. The Search package uses the same mappings and replaces notification-b
 exports when `ConfigureSearch()` is called. Installing it alone does not change indexing.
 
 For Umbraco Commerce 19, the optional [Commerce package](docs/commerce.md) maps catalog fields
-and variants and tracks baskets, purchases and verified identity transitions.
+and variants and tracks baskets and purchases using your site's `IRelewiseUserLocator`.
 
 If you are starting a new site, create it using the
 [Umbraco templates](https://docs.umbraco.com/umbraco-cms/get-started/installation#install-the-template).
