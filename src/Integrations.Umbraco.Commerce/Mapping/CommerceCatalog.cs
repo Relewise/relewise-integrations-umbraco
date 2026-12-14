@@ -19,7 +19,8 @@ namespace Relewise.Integrations.Umbraco.Commerce.Mapping;
 internal sealed class CommerceCatalog(
     IUmbracoStoreService stores,
     IProductService products,
-    ICurrencyService currencies)
+    ICurrencyService currencies,
+    IVariationContextAccessor variations)
 {
     public async Task ApplyAsync(
         MappedEntity mapped,
@@ -173,14 +174,25 @@ internal sealed class CommerceCatalog(
     {
         var snapshots = new List<(string, IProductSnapshot)>(cultures.Count);
 
-        foreach (string culture in cultures)
-        {
-            IProductSnapshot? snapshot = variant is { } key
-                ? await products.GetProductAsync(store, product.ToString("D"), key.ToString("D"), culture, token)
-                : await products.GetProductAsync(store, product.ToString("D"), culture, token);
+        VariationContext? previous = variations.VariationContext;
 
-            snapshots.Add((culture, snapshot ?? throw new InvalidOperationException(
-                $"Cannot read Commerce snapshot '{product}/{variant}' for '{culture}' in store '{store}'.")));
+        try
+        {
+            foreach (string culture in cultures)
+            {
+                // Commerce falls back to the ambient node name when productName is empty.
+                variations.VariationContext = new VariationContext(culture);
+                IProductSnapshot? snapshot = variant is { } key
+                    ? await products.GetProductAsync(store, product.ToString("D"), key.ToString("D"), culture, token)
+                    : await products.GetProductAsync(store, product.ToString("D"), culture, token);
+
+                snapshots.Add((culture, snapshot ?? throw new InvalidOperationException(
+                    $"Cannot read Commerce snapshot '{product}/{variant}' for '{culture}' in store '{store}'.")));
+            }
+        }
+        finally
+        {
+            variations.VariationContext = previous;
         }
 
         return snapshots;

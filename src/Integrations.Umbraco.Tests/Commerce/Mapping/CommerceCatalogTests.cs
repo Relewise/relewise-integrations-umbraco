@@ -37,6 +37,37 @@ public class CommerceCatalogTests
     private readonly Guid _dkk = Guid.NewGuid();
     private readonly Mock<IProductService> _products = new();
 
+    [Fact]
+    public async Task MapsNodeTitlesUsingTheSnapshotCultureAndRestoresThePreviousContext()
+    {
+        IPublishedContent tea = Node("tea");
+        await using ServiceProvider services =
+            Services(options => options.MapProduct("tea", product => product.MapCommerceFields()));
+        var variations = services.GetRequiredService<IVariationContextAccessor>();
+        var previous = new VariationContext("fr-FR");
+        variations.VariationContext = previous;
+
+        _products.Setup(service => service.GetProductAsync(
+                _store, tea.Key.ToString("D"), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new ProductSnapshot
+            {
+                Name = variations.VariationContext?.Culture switch
+                {
+                    "en-GB" => "Breakfast Tea Set",
+                    "da-DK" => "Morgenmadstesæt",
+                    _ => string.Empty
+                },
+                Prices = [],
+                Attributes = []
+            });
+
+        ProductUpdate update = await MapAsync(services, tea);
+
+        Assert.Equal(["Breakfast Tea Set", "Morgenmadstesæt"],
+            update.Product!.DisplayName!.Values!.Select(name => name.Text));
+        Assert.Same(previous, variations.VariationContext);
+    }
+
     [Theory]
     [InlineData(false, 20, 180)]
     [InlineData(true, 18, 192)]
@@ -188,7 +219,7 @@ public class CommerceCatalogTests
         services.AddSingleton(Mock.Of<IMediaTypeService>());
         services.AddSingleton(Mock.Of<IMemberTypeService>());
 #endif
-        services.AddSingleton(Mock.Of<IVariationContextAccessor>());
+        services.AddSingleton(new Mock<IVariationContextAccessor>().SetupAllProperties().Object);
         var urls = new Mock<IPublishedUrlProvider>();
         urls.Setup(provider => provider.GetUrl(
                 It.IsAny<IPublishedContent>(), UrlMode.Absolute, It.IsAny<string>(), It.IsAny<Uri>()))
