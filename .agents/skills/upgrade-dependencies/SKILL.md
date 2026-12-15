@@ -1,6 +1,6 @@
 ---
 name: upgrade-dependencies
-description: Upgrade NuGet, npm, and Umbraco dependencies across the integration, dashboard, DemoStorefront and tests. Use when asked to refresh dependencies, upgrade Umbraco, maintain package versions, or prepare dependency-upgrade PRs. Preserve version-range policies, validate both frontends and local storefront behavior, and deliver through the Trello-linked branch and PR workflow.
+description: Inventory or upgrade NuGet, npm and Umbraco dependencies in relewise-integrations-umbraco. Use for dependency audits, refreshes and upgrade PRs. Explicit upgrades include validation and shared Trello delivery by default.
 ---
 
 # Upgrade Dependencies
@@ -22,12 +22,42 @@ Inspect the solution and dependency manifests at execution time so newly added p
 are not missed. Include test SDKs, runners and assertion/mocking libraries in the review;
 do not restrict upgrades to production dependencies.
 
-Deliver a pushed branch and GitHub PR linked to the required Trello card.
+## Upgrade scope and delivery
 
-## Required Input
-Require a Trello card URL for the dependency-upgrade task.
+An explicit upgrade invocation authorizes Trello, commit, push and PR creation by default. Never publish packages, merge or deploy. Respect narrower requests.
 
-If the initial prompt does not include a Trello URL, ask for it before running upgrade work. Put the Trello URL as the first non-empty line of the PR body.
+Choose one path. These scope rules override later Git and delivery instructions.
+
+- Inventory or audit only: run read-only checks and stop before Git changes or external writes.
+- Local only: inspect local status and diff, preserve unrelated work and stop on overlapping edits. Skip Git preflight, branch changes, remote Git operations, card requirements, both handoffs and delivery. Use read-only discovery, apply eligible changes locally, run repository validation, report and stop.
+- Full delivery: before fresh preflight, inspect local status, branch and diff. Use the global skill for read-only card lookup. Check the task context, existing branches, cards and PRs for a matching unfinished run. This lookup must not create anything. If matched, use Resume. Otherwise use New full delivery.
+
+### Resume: existing full delivery
+
+For a card without an existing branch or implementation, follow New full delivery with that card. Otherwise verify the task, branch, diff and card. Preserve their identifiers and any in-scope edits. Use the existing worktree on the task branch or switch safely to it from a clean checkout. Stop if unrelated work makes this unsafe, the match is ambiguous or the branch cannot be verified. Confirm `git branch --show-current` matches the task branch before continuing. Skip new-run preflight, discovery and branch creation. Continue at the first unfinished step, including validation and delivery even if the updated branch now looks current.
+
+### Read-only discovery
+
+Apply all exclusions, range rules and compatibility policies below before deciding what qualifies. Keep reports outside the checkout. Do not edit manifests or lockfiles during discovery.
+
+- NuGet: inspect declarations and query configured feeds for eligible stable versions. During inventory, audit and discovery, run all .NET commands (including outdated and vulnerability reports) in a disposable copy outside the checkout, with report output in a temporary directory. Never run the later update scripts during discovery.
+
+- npm: inspect each in-scope manifest and lockfile. Compare direct registry dependencies with stable releases using `npm view <package> versions --json` without installing. If using `npm outdated --json`, exit 1 can indicate outdated packages. Check the JSON and errors before interpreting it. Defer all installs and lockfile regeneration until implementation.
+
+### New full delivery only
+
+1. Apply repository preflight. When a card is supplied, invoke **Start work** in the global `$deliver-pr-with-trello` skill with that card before discovery.
+2. Run read-only discovery. Stop and report incomplete results on failure. If no updates qualify, record the result on any supplied card and stop without creating a card, branch or PR.
+3. For eligible changes, inspect local and remote branches and all PRs including closed ones. If no card was supplied, invoke **Start work** with that context. This phase must search for matching cards and reuse a confirmed match before considering creation. If an unfinished run is identified, leave this procedure immediately and follow Resume instead of step 4. For a new run, resolve the sequence across all three sources before creating a card. Exclude the supplied or reused task card itself from collision checks. Require a card before implementation and for every PR.
+4. Create the selected branch before editing. Apply the repository upgrade rules and validation below.
+
+With the local start date, use `chore/upgrade-dependencies-yyyyMMdd`, PR title `chore: upgrade dependencies (yyyy-MM-dd)` and new card title `Upgrade dependencies (yyyy-MM-dd)` with the shared routing prefix. For another independent run that day use the next unused sequence across branches, PRs and cards, e.g. branch ending `-2` and both titles ending `(2026-12-15 #2)`. Never overwrite an existing branch.
+
+### Full delivery only
+
+After validation, review the diff. Pass only intended dependency and compatibility changes to **Deliver work** in `$deliver-pr-with-trello`, targeting `main`. Supply versions before and after, fixes, deferrals with reasons and validation results for the card and PR. Let the global skill own delivery and review. Report the branch, card and PR links when created.
+
+If the global skill is unavailable, stop before the first required lookup or handoff. Ask the user to sync the shared OneDrive folder `Development/Codex/.agents/skills/deliver-pr-with-trello` and expose it globally. On Windows, a directory junction at `$CODEX_HOME/skills/deliver-pr-with-trello` (default `~/.codex/skills/deliver-pr-with-trello`) can point to their local synced skill folder containing `SKILL.md`. Reload skills and resume. Never bypass the handoff.
 
 ## Preflight Git Safety
 Run all commands from the repository root.
@@ -64,25 +94,6 @@ git pull --ff-only origin main
 Abort if this fails or is not fast-forward.
 
 Do not continue when any preflight step fails.
-
-## Branch Creation
-Create a monthly branch with two-digit month format:
-
-```powershell
-$stamp = Get-Date -Format 'yyyyMM'
-$branchName = "chore/upgrade-dependencies-$stamp"
-```
-
-Abort if `$branchName` already exists locally or remotely:
-```powershell
-git show-ref --verify --quiet "refs/heads/$branchName"
-git ls-remote --exit-code --heads origin $branchName
-```
-
-Create and switch:
-```powershell
-git switch -c $branchName
-```
 
 ## Version Range Preservation
 Preserve existing dependency declaration styles.
@@ -273,57 +284,29 @@ limitations. A build alone is not a storefront smoke test.
 Treat failed validation or missing required smoke coverage as blocking unless the
 user explicitly accepts the limitation.
 
-## Commit, Push, and Pull Request
-Commit dependency and direct compatibility fixes on the upgrade branch.
+## Repository PR content
 
-Push:
-```powershell
-git push -u origin $branchName
-```
+Include these details below the card link. Replace placeholders with actual results.
 
-Create a PR. Prefer GitHub CLI when available:
-```powershell
-$prBodyPath = Join-Path $env:TEMP "umbraco-upgrade-dependencies-pr-body.md"
-$prBodyTemplate = @'
-__TRELLO_CARD_URL__
-
-## Summary
+### Summary
 - <short summary of dependency upgrades>
 - <Umbraco upgrade summary, if applicable>
 - <dashboard and storefront dependency/lockfile changes, if npm changed>
 - <ranged dependencies preserved or skipped, if any>
 
-## Validation
+### Validation
 - `dotnet restore Relewise.Integrations.Umbraco.slnx`: <result>
 - Solution builds/tests in Debug and Release; namespace/using checks: <results>
 - Dashboard `npm ci` and `npm run build`: <results>
 - Storefront `npm ci` and `npm run build`: <results>
 - Local DemoStorefront smoke test, including fresh installation/Dataset and desktop/mobile: <results and gaps>
 
-## Notes
+### Notes
 - <known issues, intentional skips, or major-version constraints>
-'@
-$prBody = $prBodyTemplate -replace '__TRELLO_CARD_URL__', $TrelloCardUrl
-Set-Content -Path $prBodyPath -Value $prBody -Encoding utf8
-
-$prUrl = gh pr create --base main --head $branchName --title "chore: upgrade dependencies ($stamp)" --body-file $prBodyPath
-if ($LASTEXITCODE -ne 0) { throw 'gh pr create failed.' }
-Write-Host "PR URL: $prUrl"
-```
-
-Manual fallback:
-```powershell
-git push -u origin $branchName
-Write-Host "Create PR: https://github.com/Relewise/relewise-integrations-umbraco/compare/main...$branchName?expand=1"
-Write-Host "PR title: chore: upgrade dependencies ($stamp)"
-Write-Host "PR body file: $prBodyPath"
-```
 
 ## Output Expectations
 Provide a concise final summary with:
 
-- Trello link used.
-- Created branch name.
 - Updated NuGet packages grouped by project.
 - Updated npm packages grouped by dashboard and storefront.
 - Umbraco target version and range-preservation decisions.
@@ -333,5 +316,3 @@ Provide a concise final summary with:
 - Both frontend clean-install/build results and Node/npm versions used.
 - Local smoke scenarios, including fresh installation, preview, connected behavior, failure states and desktop/mobile coverage; disclose gaps and link sanitized evidence when available.
 - Lockfile changes for each frontend, distinguishing clean installs from full lockfile regeneration.
-- Pushed branch URL.
-- Created GitHub PR URL, or manual PR fallback instructions if automated PR creation was unavailable.
