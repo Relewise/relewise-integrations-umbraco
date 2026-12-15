@@ -26,8 +26,7 @@ internal sealed class MappingDefinition(Type entityType)
     public MappingDefinition? Variant { get; set; }
     public VariantPropertySource? VariantSource { get; set; }
     public bool UseLowestVariantPrice { get; set; }
-    public Func<MappedEntity, MappingDefinition, IPublishedContent, string[], MappingOperation, Task>? ApplyDefaults
-    { get; set; }
+    public Func<MappedEntity, MappingDefinition, IPublishedContent, string[], MappingOperation, Task>? ApplyDefaults { get; set; }
     public bool ReplaceExistingVariants =>
         VariantSource != null || Variant is { Export: true, AdministrativeActions.Enabled: true };
     public AdministrativeActionPolicy AdministrativeActions { get; set; } = AdministrativeActionPolicy.Synchronize();
