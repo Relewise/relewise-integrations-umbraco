@@ -23,9 +23,10 @@ public static class CommerceMappingExtensions
             throw new InvalidOperationException("Commerce fields are already mapped.");
         }
 
+        product.Definition.UseLowestVariantPrice = useLowestVariantPrice;
         product.Definition.ApplyDefaults = (entity, definition, source, cultures, operation) =>
             operation.Resolve<CommerceCatalog>().ApplyAsync(
-                entity, definition, source, cultures, useLowestVariantPrice, operation.CancellationToken);
+                entity, definition, source, cultures, operation.CancellationToken);
     }
 
     /// <summary>
@@ -62,8 +63,10 @@ public static class CommerceMappingExtensions
             throw new InvalidOperationException("Variant elements cannot use Search index fields.");
         }
 
-        product.Definition.VariantSource = (source, cultures, operation) =>
-            operation.Resolve<CommerceCatalog>()
-                .ReadVariantsAsync(source, alias, cultures, definition.DataMappings, operation);
+        product.Definition.VariantSource = new VariantPropertySource(
+            alias,
+            definition.DataMappings,
+            (source, cultures, operation) => operation.Resolve<CommerceCatalog>()
+                .ReadVariantsAsync(source, alias, cultures, definition.DataMappings, operation));
     }
 }

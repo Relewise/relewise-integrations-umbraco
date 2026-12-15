@@ -494,12 +494,6 @@ Search and automatic views call `GetUserAsync()` on the locator resolved from th
 HTTP request's service scope. Return the same identifiers and consent-aware User values used by the rest
 of your site. The default locator returns an anonymous User; the integration does
 not create visitor cookies. Results and facets share the same request and resolved User.
-Automatic views and exports use the integration's Tracker. Search uses its Searcher;
-entity reconciliation uses its Data accessor. They resolve through the integration's
-reserved named SDK registration, inheriting default connection settings unless
-overridden. The integration configures a two-minute Tracker timeout for exports.
-They do not select an arbitrary application-named connection. Review the effective
-values in the dashboard's **Connection details** section.
 
 Call `u.TrackEntityViews()` in the Umbraco middleware setup. The mapped entity type
 determines the event; a Variant view includes both Product and Variant IDs.

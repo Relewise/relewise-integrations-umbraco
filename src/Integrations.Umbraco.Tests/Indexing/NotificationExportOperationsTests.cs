@@ -188,7 +188,8 @@ public class NotificationExportOperationsTests
             reader.Setup(value => value.QueryAsync(It.IsAny<ContentQuery>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ContentDetailsCollectionResponse([], 0));
             var clients = new Mock<IRelewiseClientFactory>();
-            clients.Setup(value => value.GetClient<ITracker>(It.IsAny<string>())).Returns(tracker.Object);
+            clients.Setup(value => value.GetClient<ITracker>(Constants.ClientNames.Integration))
+                .Returns(tracker.Object);
             clients.Setup(value => value.GetClient<IDataAccessor>(It.IsAny<string>())).Returns(reader.Object);
             var contexts = new Mock<IUmbracoContextFactory>();
             var context = new Mock<IUmbracoContext>();

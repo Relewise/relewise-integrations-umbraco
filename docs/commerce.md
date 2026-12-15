@@ -113,8 +113,11 @@ handlers that send the same events to Relewise to avoid duplicates.
   and sends its order number, currency, quantities, line totals and merchandise subtotal.
   Monetary amounts exclude tax. Finalization sends no additional cart.
 
-Rollbacks, address-only edits and identity-only saves send no cart. Delivery is best effort.
-Tracking has a two-second timeout. Failures are logged with the event type and internal order ID.
+Rollbacks, address-only edits and identity-only saves send no cart.
+
+Tracking is best effort. Once a basket change or purchase has committed, the integration
+attempts delivery even if the shopper disconnects. Tracking requests have a configurable
+two-second timeout by default. Failures are logged with the event type and internal order ID.
 The integration does not automatically retry a timed-out purchase because it may already
 have reached Relewise.
 

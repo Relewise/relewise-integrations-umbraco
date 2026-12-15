@@ -3,6 +3,7 @@ import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 import { umbConfirmModal } from '@umbraco-cms/backoffice/modal';
 import { ConfigurationViewModel, RelewiseDashboard } from './api';
 import type { ClientOptionsViewObject, DashboardMappingViewModel, DashboardSearchProviderViewModel } from './api/types.gen';
+import { getViewStatus, hasBehavioralTracker } from './view-status';
 
 @customElement('relewise-dashboard')
 export class RelewiseDashboardElement extends UmbLitElement {
@@ -131,9 +132,9 @@ export class RelewiseDashboardElement extends UmbLitElement {
         await this.exportEntities(true);
     }
 
-    private renderViewStatus(trackViews: boolean, middlewareEnabled: boolean) {
-        const color = !trackViews ? 'default' : middlewareEnabled ? 'positive' : 'warning';
-        return html`<uui-tag color=${color}>${!trackViews ? 'Not configured' : middlewareEnabled ? 'Enabled' : 'Middleware missing'}</uui-tag>`;
+    private renderViewStatus(trackViews: boolean, configuration: ConfigurationViewModel) {
+        const { color, label } = getViewStatus(trackViews, configuration);
+        return html`<uui-tag color=${color}>${label}</uui-tag>`;
     }
 
     private renderOverview(configuration: ConfigurationViewModel) {
@@ -155,7 +156,7 @@ export class RelewiseDashboardElement extends UmbLitElement {
                 <div><dt>Dataset ID</dt><dd class="identifier">${configuration.connection?.datasetId ?? 'Unavailable'}</dd></div>
                 <div><dt>Server</dt><dd>${configuration.connection?.serverUrl ?? 'Relewise default server'}</dd></div>
                 <div><dt>Automatic indexing</dt><dd><uui-tag color=${exports ? 'positive' : 'default'}>${exports ? 'Configured' : 'No exported mappings'}</uui-tag></dd></div>
-                <div><dt>Automatic view tracking</dt><dd>${this.renderViewStatus(views, configuration.contentMiddlewareEnabled)}</dd></div>
+                <div><dt>Automatic view tracking</dt><dd>${this.renderViewStatus(views, configuration)}</dd></div>
                 <div><dt>Default published-content search</dt><dd>${configuration.defaultPublishedContentProviderAlias ?? 'No Relewise default configured'}</dd></div>
             </dl>
             ${views && !configuration.contentMiddlewareEnabled ? html`<p role="status">Automatic views require the tracking middleware. See <a href=${this.docs + 'entity-mapping.md'} target="_blank" rel="noopener noreferrer">tracking setup</a>.</p>` : ''}
@@ -267,7 +268,7 @@ export class RelewiseDashboardElement extends UmbLitElement {
                         <td>${mapping.parentDocumentTypeAlias ? html`Variant of Product<br /><small>Parent: ${mapping.parentDocumentTypeAlias}</small>` : mapping.entityType}</td>
                         <td>${mapping.idSource}</td>
                         <td><uui-tag color=${mapping.export ? 'positive' : 'default'}>${mapping.export ? 'Configured' : 'Not configured'}</uui-tag></td>
-                        <td>${this.renderViewStatus(mapping.trackViews, configuration.contentMiddlewareEnabled)}</td>
+                        <td>${this.renderViewStatus(mapping.trackViews, configuration)}</td>
                         <td><button class="detail-toggle" type="button" aria-label=${`${expanded ? 'Hide' : 'Show'} mapping details for ${mapping.documentTypeAlias}`} aria-expanded=${expanded} aria-controls=${detailsId} @click=${() => this.toggleMapping(mapping.documentTypeAlias)}>${expanded ? 'Hide details' : 'Details'}</button></td>
                     </tr>
                     <tr ?hidden=${!expanded}><td colspan="6" id=${detailsId}>${expanded ? this.renderMappingDetails(mapping) : ''}</td></tr>`;
@@ -424,10 +425,21 @@ export class RelewiseDashboardElement extends UmbLitElement {
             <p>Used when application code requests a Relewise client by its registered name. Each connection inherits default settings unless overridden.</p>
             ${namedConnections.length
                 ? this.renderConnectionTable(namedConnections, 'Named connections')
-                : html`<p>No named connections are configured.</p>`}
+                : html`<p>No additional named connections are configured.</p>`}
             <details><summary>Connections used by the Umbraco integration</summary>
-                <p>These resolved connections are used for export and views (Tracker), search (Searcher), and entity reads (Data accessor). Integration-specific settings can override the default connection, including a longer Tracker timeout for exports.</p>
-                ${this.renderConnectionTable(configuration.integrationClients.map(client => ({ ...client, configuration: 'Umbraco integration' })), 'Umbraco integration connections', false)}
+                <p>The integration tracker sends exports and publication updates.
+                    The behavioral tracker sends page views, basket changes and purchases.
+                    Each named client inherits the default connection independently.</p>
+                ${hasBehavioralTracker(configuration)
+                    ? html`<p>Configure <code>Relewise_UmbracoClientName</code> for exports and
+                        <code>Relewise_UmbracoBehavioralTracking</code> for behavioral events.</p>`
+                    : html`<p role="alert">Behavioral tracking is unavailable. Configure a default SDK connection
+                        or the named client <code>Relewise_UmbracoBehavioralTracking</code>.</p>`}
+                ${this.renderConnectionTable(configuration.integrationClients.map(client => ({
+                    ...client,
+                    name: client.name === 'Tracker' ? 'Integration tracker' : client.name,
+                    configuration: 'Umbraco integration',
+                })), 'Umbraco integration connections', false)}
             </details>
             <p><a href="https://github.com/Relewise/relewise-sdk-csharp-extensions#reading-configuration" target="_blank" rel="noopener noreferrer" aria-label="SDK configuration (opens in a new tab)">SDK configuration <span aria-hidden="true">↗</span></a> · <a href=${this.docs + 'validation-and-troubleshooting.md'} target="_blank" rel="noopener noreferrer" aria-label="Troubleshooting (opens in a new tab)">Troubleshooting <span aria-hidden="true">↗</span></a></p>
         </uui-box>`;

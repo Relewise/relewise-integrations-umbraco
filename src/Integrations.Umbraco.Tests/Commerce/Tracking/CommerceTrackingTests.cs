@@ -1,13 +1,15 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
+using Relewise.Client.Extensions;
 using Relewise.Client.Requests;
 using Relewise.Integrations.Umbraco.Commerce;
 using Relewise.Integrations.Umbraco.Commerce.Tracking;
-using Relewise.Integrations.Umbraco.Services;
 using Umbraco.Commerce.Common;
+using Umbraco.Commerce.Core.Events.Notification;
 using Umbraco.Commerce.Core.Models;
 using Umbraco.Commerce.Core.Services;
 using RelewiseOrder = Relewise.Client.DataTypes.Order;
@@ -45,11 +47,11 @@ public class CommerceTrackingTests
         Assert.True(Assert.Single(saved.Properties).Value.IsServerSideOnly);
         Assert.Equal(0, _http.HttpContext.Response.Headers.SetCookie.Count);
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
-        await tracking.SendCartAsync(_orderId, previous: null, CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, previous: null);
 
         _http.HttpContext = null;
-        Assert.Empty(await tracking.IdentityChangesAsync(saved, CancellationToken.None));
-        await tracking.FinalizedAsync(saved, CancellationToken.None);
+        Assert.Empty(await tracking.IdentityChangesAsync(saved));
+        await tracking.FinalizedAsync(saved);
 
         Assert.Collection(
             _events,
@@ -85,8 +87,8 @@ public class CommerceTrackingTests
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
 
         _http.HttpContext = null;
-        await tracking.SendCartAsync(_orderId, previous: null, CancellationToken.None);
-        await tracking.FinalizedAsync(signedIn, CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, previous: null);
+        await tracking.FinalizedAsync(signedIn);
 
         if (anonymous)
         {
@@ -104,7 +106,7 @@ public class CommerceTrackingTests
     private static async Task<OrderReadOnly> SaveIdentityAsync(CommerceTracking tracking, OrderState state)
     {
         var order = CommerceTestEntities.Create<OrderReadOnly>(state);
-        foreach ((string key, PropertyValue value) in await tracking.IdentityChangesAsync(order, CancellationToken.None))
+        foreach ((string key, PropertyValue value) in await tracking.IdentityChangesAsync(order))
         {
             state.Properties[key] = value;
         }
@@ -123,14 +125,14 @@ public class CommerceTrackingTests
         var ids = new OrderLineIdResolverStub();
 
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(added);
-        await tracking.SendCartAsync(_orderId, previous: null, CancellationToken.None);
-        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(added, ids), CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, previous: null);
+        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(added, ids));
 
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(changed);
-        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(added, ids), CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(added, ids));
 
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(empty);
-        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(changed, ids), CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(changed, ids));
 
         Cart[] carts = _events.Cast<Cart>().ToArray();
         Assert.Equal(3, carts.Length);
@@ -155,8 +157,8 @@ public class CommerceTrackingTests
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
         CommerceTracking tracking = Tracking();
 
-        await tracking.FinalizedAsync(saved, CancellationToken.None);
-        await tracking.FinalizedAsync(saved, CancellationToken.None);
+        await tracking.FinalizedAsync(saved);
+        await tracking.FinalizedAsync(saved);
 
         var order = Assert.IsType<RelewiseOrder>(Assert.Single(_events));
         Assert.Equal("acceptance-order", order.OrderNumber);
@@ -166,17 +168,58 @@ public class CommerceTrackingTests
         _locator.Verify(locator => locator.GetUserAsync(), Times.Never);
     }
 
-    private CommerceTracking Tracking()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PostCommitHandlersAttemptDeliveryAfterCancellation(bool shareRequestToken)
+    {
+        var cancelled = new CancellationToken(canceled: true);
+        OrderReadOnly saved = Basket(quantity: 1m, lineTotal: 42m, subtotal: 39m);
+        _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
+
+        var tokens = new List<CancellationToken>();
+        await using ServiceProvider services = new ServiceCollection()
+            .AddSingleton(Tracking(tokens.Add))
+            .BuildServiceProvider();
+        _http.HttpContext = new DefaultHttpContext
+        {
+            RequestServices = services,
+            RequestAborted = shareRequestToken ? cancelled : CancellationToken.None
+        };
+        var scope = new CommerceTrackingScope(
+            _http,
+            services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<CommerceTrackingScope>.Instance);
+
+        var basket = new BasketCommittedHandler(scope);
+        var purchase = new OrderFinalizedHandler(scope);
+        await basket.HandleAsync(new BasketCommittedNotification(_orderId, previous: null), cancelled);
+        await purchase.HandleAsync(new OrderFinalizedNotification(saved), cancelled);
+
+        Assert.Collection(
+            _events,
+            item => Assert.IsType<Cart>(item),
+            item => Assert.IsType<RelewiseOrder>(item));
+        Assert.All(tokens, token => Assert.Equal(CancellationToken.None, token));
+    }
+
+    private CommerceTracking Tracking(Action<CancellationToken>? onSend = null)
     {
         var currencies = new Mock<ICurrencyService>();
         currencies.Setup(service => service.GetCurrencyAsync(_currencyId))
             .ReturnsAsync(CommerceTestEntities.Currency(_currencyId, _storeId, "GBP"));
         var tracker = new Mock<ITracker>();
         tracker.Setup(value => value.TrackAsync(It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<Trackable>, CancellationToken>((events, _) => _events.AddRange(events))
+            .Callback<IEnumerable<Trackable>, CancellationToken>((events, token) =>
+            {
+                onSend?.Invoke(token);
+                _events.AddRange(events);
+            })
             .Returns(Task.CompletedTask);
-        var export = new Mock<IExportContentService>();
-        export.Setup(value => value.GetTrackerOrNull()).Returns(tracker.Object);
+
+        var clients = new Mock<IRelewiseClientFactory>(MockBehavior.Strict);
+        clients.Setup(value => value.GetClient<ITracker>(Constants.ClientNames.BehavioralTracking))
+            .Returns(tracker.Object);
 
         return new CommerceTracking(
             Mock.Of<IUnitOfWorkProvider>(),
@@ -185,7 +228,7 @@ public class CommerceTrackingTests
             new OrderLineIdResolverStub(),
             _locator.Object,
             _http,
-            export.Object,
+            clients.Object,
             NullLogger<CommerceTracking>.Instance);
     }
 

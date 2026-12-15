@@ -240,7 +240,8 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
 
         if (definition.VariantSource != null)
         {
-            IReadOnlyList<ProductVariant> variants = await definition.VariantSource(source, cultures, operation);
+            IReadOnlyList<ProductVariant> variants =
+                await definition.VariantSource.ReadAsync(source, cultures, operation);
             foreach (ProductVariant variant in variants)
             {
                 if (result.Variants.Any(existing => existing.Id == variant.Id))
@@ -252,8 +253,6 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
                 result.Variants.Add(new MappedEntity(
                     source.Key, source.ContentType.Alias, variant.Id, variant, synchronize));
             }
-
-            result.ReplaceExistingVariants = true;
         }
 
         if ((definition.ApplyDefaults ?? parentDefinition?.ApplyDefaults) is { } applyDefaults)

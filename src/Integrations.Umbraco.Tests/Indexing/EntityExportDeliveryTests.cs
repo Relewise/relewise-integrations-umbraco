@@ -39,7 +39,7 @@ public class EntityExportDeliveryTests
             .Returns(Task.CompletedTask);
         var clients = new Mock<IRelewiseClientFactory>();
         clients.Setup(value => value.GetClient<IDataAccessor>(It.IsAny<string>())).Returns(reader.Object);
-        clients.Setup(value => value.GetClient<ITracker>(It.IsAny<string>())).Returns(tracker.Object);
+        clients.Setup(value => value.GetClient<ITracker>(Constants.ClientNames.Integration)).Returns(tracker.Object);
         var request = new EntityReconciliationRequest(
             product ? typeof(Product) : typeof(Content),
             new FilterCollection(product ? new ProductIdFilter("entity") : new ContentIdFilter("entity")),

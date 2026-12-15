@@ -6,7 +6,7 @@ namespace Relewise.Integrations.Umbraco.Controllers.Messages;
 public class DashboardFieldMappingViewModel
 {
     /// <summary>
-    /// The source Umbraco property alias or prepared search field name.
+    /// The source property path, prepared search field name or catalog supplying the default.
     /// </summary>
     public string SourcePropertyAlias { get; internal set; } = string.Empty;
 

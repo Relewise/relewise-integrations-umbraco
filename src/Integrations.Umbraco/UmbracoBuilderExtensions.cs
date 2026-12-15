@@ -48,12 +48,13 @@ public static class UmbracoBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
 
-        builder.Services.AddRelewise(x => x.Named.Add(
-            Constants.ClientNames.Integration,
-            clientOptions =>
-            {
-                clientOptions.Tracker.Timeout = TimeSpan.FromMinutes(2);
-            }));
+        builder.Services.AddRelewise(options =>
+        {
+            options.Named.Add(Constants.ClientNames.Integration,
+                client => client.Tracker.Timeout ??= TimeSpan.FromMinutes(2));
+            options.Named.Add(Constants.ClientNames.BehavioralTracking,
+                client => client.Tracker.Timeout ??= TimeSpan.FromSeconds(2));
+        });
 
         builder.Services.AddSingleton(new RelewiseUmbracoConfiguration.Configure(configure));
 
