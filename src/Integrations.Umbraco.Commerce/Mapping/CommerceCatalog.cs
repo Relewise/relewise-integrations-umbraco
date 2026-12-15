@@ -28,7 +28,6 @@ internal sealed class CommerceCatalog(
         MappingDefinition definition,
         IPublishedContent source,
         string[] cultures,
-        bool useLowestVariantPrice,
         CancellationToken token)
     {
         Guid store = await StoreIdAsync(source);
@@ -46,7 +45,7 @@ internal sealed class CommerceCatalog(
 
             if (!definition.Properties.Any(mapping => mapping.DestinationProperty == nameof(Product.SalesPrice)))
             {
-                product.SalesPrice = useLowestVariantPrice ? LowestPrices(mapped, prices) : prices;
+                product.SalesPrice = definition.UseLowestVariantPrice ? LowestPrices(mapped, prices) : prices;
             }
 
             AddData(EntityMapper.Data(product), snapshots);

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Relewise.Client.Extensions;
 using Relewise.Client.Extensions.DependencyInjection;
+using Relewise.Integrations.Umbraco.Commerce;
 using Relewise.Integrations.Umbraco.Controllers;
 using Relewise.Integrations.Umbraco.Controllers.Messages;
 using Relewise.Integrations.Umbraco.Mapping;
@@ -15,6 +16,41 @@ namespace Relewise.Integrations.Umbraco.Tests.Dashboard;
 
 public class DashboardConfigurationTests
 {
+    [Fact]
+    public void SnapshotDescribesCommerceDefaultsAndBothVariantSources()
+    {
+        using ServiceProvider services = Services(options =>
+        {
+            options.MapProduct("tea", product =>
+            {
+                product.MapCommerceFields();
+                product.VariantsFromChildren("pack");
+            });
+            options.MapProduct("cup", product =>
+            {
+                product.MapCommerceFields(useLowestVariantPrice: true);
+                product.Map(entity => entity.DisplayName, "title");
+                product.VariantsFromProperty("sizes", element =>
+                    element.MapData("material", field => field.DataKey = "Material"));
+            });
+        });
+
+        ConfigurationViewModel snapshot = Snapshot(
+            services.GetRequiredService<RelewiseUmbracoConfiguration>(), [], middlewareEnabled: false);
+        DashboardMappingViewModel cup = Assert.Single(snapshot.Mappings, item => item.DocumentTypeAlias == "cup");
+
+        DashboardFieldMappingViewModel name = Assert.Single(cup.Fields, field => field.Destination == "DisplayName");
+        Assert.Equal("title", name.SourcePropertyAlias);
+        Assert.Contains(cup.Fields, field => field.Destination == "SalesPrice" && field.Conversion.Contains("lowest"));
+        Assert.Contains(cup.Relationships, text => text.Contains("sizes") && text.Contains("element key"));
+        Assert.Contains(cup.Fields, field =>
+            field.SourcePropertyAlias == "sizes.material" && field.Destination == "Variant.Data[\"Material\"]");
+
+        Assert.All(snapshot.Mappings.Where(item => item.DocumentTypeAlias is "tea" or "pack"), mapping =>
+            Assert.Contains(mapping.Fields, field =>
+                field.Destination == "DisplayName" && field.SourcePropertyAlias == "Umbraco Commerce"));
+    }
+
     [Fact]
     public void SnapshotIdentifiesPreparedFieldsWithoutDecoratingTheirSourceNames()
     {
