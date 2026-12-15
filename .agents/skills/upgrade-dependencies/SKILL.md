@@ -112,11 +112,12 @@ npm rules:
 - Do not rewrite comparator ranges such as `>=1.1.6 <2.0.0` to caret, tilde, or exact versions.
 - Do not rewrite wildcard/range declarations such as `^*`; keep them unchanged unless the user explicitly asks for a different policy.
 - When updating pinned npm versions, keep them pinned. When updating caret versions, keep caret versions.
+- Before changing a deliberate pin, inspect Git history and the introducing PR for its compatibility or tooling intent. Record the evidence and reason to keep or change it; being older than the latest release is not sufficient justification.
 - For the dashboard, treat the TypeScript compiler and frontend bundler as part of the Umbraco backoffice compatibility surface. Before upgrading its `typescript` or `vite`, inspect the frontend `package.json` at the exact target Umbraco release tag.
 - Do not upgrade the dashboard's `typescript` or `vite` to a major version newer than the version used by the target Umbraco release. Use that release's major/baseline versions, preserving this repository's existing range prefixes.
 - A successful local dashboard compile does not by itself justify moving ahead of Umbraco's toolchain. Only exceed Umbraco's TypeScript or Vite major when the user explicitly accepts that compatibility risk.
 - DemoStorefront's frontend is independent of the backoffice toolchain. Upgrade Vue, `@vitejs/plugin-vue` and Vite as a compatible set using their peer/engine requirements. Do not force it onto the dashboard's Vite version.
-- Regenerate the lockfile so `@umbraco-cms/backoffice` resolves to the same Umbraco version being validated, while preserving its existing declaration style in `package.json`.
+- For the shared dashboard, preserve the `@umbraco-cms/backoffice` compile baseline for the oldest supported CMS version, independently of the latest DemoStorefront or runtime validation target. Keep the lockfile aligned with that baseline and preserve the declaration style. Raise it only when a concrete compatibility requirement justifies changing the supported minimum; a newer sample host does not justify the change.
 - Check Node/npm requirements in both frontend manifests and their target toolchains, including `@umbraco-cms/backoffice`. Use a build environment satisfying both; align workflow versions and documented prerequisites when necessary. Report validation as incomplete if those requirements are not met.
 
 Record skipped or preserved ranged dependencies in both the PR body and final output.
@@ -124,7 +125,7 @@ Record skipped or preserved ranged dependencies in both the PR body and final ou
 ## Umbraco Upgrade Rules
 Upgrade Umbraco deliberately as one compatible set.
 
-- Treat all `Umbraco.Cms*` NuGet packages as a coordinated group. Align pinned versions in DemoStorefront and both test projects to the same validation target; check the resolved dashboard backoffice version against that target.
+- Treat all `Umbraco.Cms*` NuGet packages as a coordinated group within each supported-major build profile. Align pinned sample and test versions with their intended validation target; keep the shared dashboard's compile baseline separate, as specified above.
 - In `src/Integrations.Umbraco/Integrations.Umbraco.csproj`, preserve the package project's compatibility range and do not raise the lower bound just because the sample or validation target is upgraded. For example, keep `[17.0.0,18)` as `[17.0.0,18)` unless package code needs a newer minimum; do not change it to `17.x.y`, `[17.x.y,18)`, or `[17.x.y,19)` without a concrete compatibility reason.
 - In `samples/Integrations.Umbraco.DemoStorefront/Integrations.Umbraco.DemoStorefront.csproj`, keep exact Umbraco package versions exact and align all sample Umbraco packages to the same target version. The sample project is only a validation/sample host and must not drive the package project's minimum supported Umbraco version.
 - Keep `@umbraco-cms/backoffice` in `src/Integrations.Umbraco/Client/package.json` in its existing declaration style. If it is `^*`, do not change it.
@@ -176,6 +177,7 @@ versions, and apply the distinct toolchain policies above.
 - Run `npm ci` to prove a clean, reproducible install from each resulting lockfile,
   followed by an explicit production build. Do not rely on MSBuild's incremental
   targets, which can skip frontend compilation when generated output already exists.
+- Capture baseline and candidate dependency audit reports in disposable copies outside the checkout. Compare individual advisories and resolved versions, including newly introduced findings and transitive downgrades; a lower total finding count or successful build is not sufficient evidence. If an upgrade forces a patched dependency to a vulnerable version, defer or revert that upgrade unless an eligible compatible release resolves it. Do not force overrides, suppress findings or introduce dependency exceptions. Report pre-existing findings separately, and investigate failed audit requests rather than treating them as clean results.
 
 For each client, check the command exit code and restore the working directory:
 
@@ -201,6 +203,15 @@ foreach ($clientProject in $clientProjects) {
 Record dependency changes, intentional skips and lockfile changes separately for
 the dashboard and storefront. Distinguish a clean `npm ci` install from deleting
 and regenerating a lockfile.
+
+### Dashboard compatibility validation
+
+For changes to the backoffice package, OpenAPI generator or dashboard toolchain:
+
+- Compile against the preserved minimum backoffice baseline and test the resulting dashboard against the latest release in every supported CMS major. Use isolated installed-package hosts; do not infer dashboard runtime compatibility from backend compatibility tests or the latest sample host alone.
+- Verify login, authenticated configuration loading and export in desktop and mobile layouts, checking browser errors and API responses. Keep authentication behavior compatible across supported majors.
+- For a generator upgrade, actually regenerate the client from each supported major's live OpenAPI schema in a disposable copy, compile the regenerated client and exercise its dashboard authentication and export behavior. Importing the generator or compiling previously generated files is not sufficient. Use the schema endpoint appropriate to each CMS major and do not commit local URLs or credentials.
+- Record the CMS versions, compile baseline, generator versions and observed results. Keep the upgrade unverified when a required check fails or cannot run; do not replace missing evidence with a successful check on another major.
 
 ## Resolve Upgrade Fallout
 Fix compatibility issues directly caused by upgraded packages, including:
