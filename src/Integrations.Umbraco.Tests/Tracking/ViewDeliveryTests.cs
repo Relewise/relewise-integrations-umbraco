@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
-using Relewise.Client.Extensions;
 using Relewise.Integrations.Umbraco.Infrastructure.Mvc.Middlewares;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models.PublishedContent;
@@ -74,12 +73,14 @@ public class ViewDeliveryTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var disconnected = new CancellationTokenSource();
         using var scenario = new Scenario("GET", 200, token => release.Task.WaitAsync(token));
-        scenario.Http.RequestAborted = disconnected.Token;
+        CancellationToken request = disconnected.Token;
+        scenario.Http.RequestAborted = request;
 
         await scenario.Middleware.InvokeAsync(scenario.Http).WaitAsync(TimeSpan.FromSeconds(1));
         scenario.Tracker.VerifyNoOtherCalls();
         Task completed = scenario.Completion.CompleteAsync();
         Assert.False(completed.IsCompleted);
+        scenario.Tracker.Verify(value => value.TrackAsync(It.IsAny<ContentView>(), request), Times.Once);
         disconnected.Cancel();
         await completed.WaitAsync(TimeSpan.FromSeconds(1));
         Assert.Equal(200, scenario.Http.Response.StatusCode);
@@ -110,12 +111,14 @@ public class ViewDeliveryTests
                 new UmbracoContextReference(umbraco.Object, false, Mock.Of<IUmbracoContextAccessor>()));
             Tracker.Setup(value => value.TrackAsync(It.IsAny<ContentView>(), It.IsAny<CancellationToken>()))
                 .Returns((ContentView _, CancellationToken token) => track(token));
-            var clients = new Mock<IRelewiseClientFactory>();
-            clients.Setup(value => value.GetClient<ITracker>(Constants.ClientNames.Integration)).Returns(Tracker.Object);
             var locator = new Mock<IRelewiseUserLocator>();
             locator.Setup(value => value.GetUserAsync()).ReturnsAsync(User.Anonymous());
-            _services = new ServiceCollection().AddSingleton(contexts.Object).AddSingleton(clients.Object)
-                .AddSingleton(locator.Object).AddSingleton(Logger.Object).BuildServiceProvider();
+            _services = new ServiceCollection()
+                .AddSingleton(contexts.Object)
+                .AddKeyedSingleton(Constants.ClientNames.BehavioralTracking, Tracker.Object)
+                .AddSingleton(locator.Object)
+                .AddSingleton(Logger.Object)
+                .BuildServiceProvider();
             Http = new DefaultHttpContext { RequestServices = _services };
             Http.Features.Set<IHttpResponseFeature>(Completion);
             Http.Request.Method = method;

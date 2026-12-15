@@ -126,6 +126,11 @@ control and supported operations.
 
 ## Automatic view tracking
 
+Automatic views and Commerce basket and purchase events use a behavioral tracker with a
+two-second request timeout. Exports use a separate tracker with a two-minute timeout.
+Both use the same connection. Check the effective settings in the dashboard under
+**Connection details**.
+
 Enable view tracking in your existing Umbraco middleware setup:
 
 ```csharp

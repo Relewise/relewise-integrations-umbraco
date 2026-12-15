@@ -123,11 +123,13 @@ public class DashboardApiController : RelewiseApiControllerBase
                 throw new InvalidOperationException("No clients registered.");
             }
 
+            RelewiseClientOptions integration = clientFactory.GetOptions<ITracker>(Constants.ClientNames.Integration);
+            var behavioral =
+                _provider.GetRequiredKeyedService<ITracker>(Constants.ClientNames.BehavioralTracking);
+
             integrationClients =
             [
-                new DashboardClientViewModel(
-                    "Tracker",
-                    new ClientOptionsViewObject(clientFactory.GetOptions<ITracker>(Constants.ClientNames.Integration))),
+                new DashboardClientViewModel("Tracker", new ClientOptionsViewObject(integration)),
                 new DashboardClientViewModel(
                     "Searcher",
                     new ClientOptionsViewObject(
@@ -135,7 +137,10 @@ public class DashboardApiController : RelewiseApiControllerBase
                 new DashboardClientViewModel(
                     "Data accessor",
                     new ClientOptionsViewObject(
-                        clientFactory.GetOptions<IDataAccessor>(Constants.ClientNames.Integration)))
+                        clientFactory.GetOptions<IDataAccessor>(Constants.ClientNames.Integration))),
+                new DashboardClientViewModel(
+                    "Behavioral tracker",
+                    new ClientOptionsViewObject(integration, behavioral.Timeout))
             ];
         }
         catch (Exception ex)

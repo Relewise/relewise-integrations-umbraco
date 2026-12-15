@@ -20,6 +20,11 @@ public class ClientOptionsViewObject
         Timeout = options.Timeout.TotalSeconds;
     }
 
+    internal ClientOptionsViewObject(RelewiseClientOptions connection, TimeSpan timeout) : this(connection)
+    {
+        Timeout = timeout.TotalSeconds;
+    }
+
     /// <summary>
     /// Unique identifier for the dataset this client is configured to use
     /// </summary>

@@ -27,8 +27,24 @@ Application code uses the default connection unless it requests a client by name
 Named connections inherit default settings unless overridden.
 
 Expand **Connections used by the Umbraco integration** to check the effective settings
-used for exports, views and search. Credentials are omitted. Connection names do not
-select Umbraco's default published-content search provider; see [provider configuration](search.md#registration).
+used for exports, tracking and search. Credentials are omitted.
+
+| Tracker | Operations | Default request timeout |
+| --- | --- | --- |
+| Integration tracker | Exports, publication changes and reconciliation writes | 120 seconds |
+| Behavioral tracker | Page views, Commerce basket changes and purchases | 2 seconds |
+
+The behavioral tracker uses the integration tracker's resolved dataset, API key and server.
+This includes overrides on the reserved `Relewise_UmbracoClientName` SDK registration.
+The application's default tracker and other named SDK clients keep their own timeouts.
+A custom tracker implementation returned by the SDK factory retains its own delivery policy.
+For custom storefront events, resolve the same keyed service as the
+[DemoStorefront cart](../samples/Integrations.Umbraco.DemoStorefront/Features/Cart/CartTracking.cs)
+with `services.GetRequiredKeyedService<ITracker>("Relewise_UmbracoBehavioralTracking")`.
+`IExportContentService.GetTrackerOrNull()` returns the integration tracker for export work.
+
+Connection names do not select Umbraco's default published-content search provider.
+See [provider configuration](search.md#registration).
 
 ## Removed fields and update semantics
 
@@ -66,7 +82,7 @@ is still maintained. See [entity mapping](entity-mapping.md) for combined commer
 | A language is missing | Check the node's and its ancestors' published cultures, Variant configuration, and the cultures read by custom mapping. |
 | Old values remain after deploying a mapper | Run an export and check [update semantics](#removed-fields-and-update-semantics). Deployment alone does not update stored data. |
 | Data looks correct but search misses it | Check searchable fields, request language, filters and the Dataset/server used by the search provider. |
-| Export fails or data does not appear | Check the effective Tracker connection, credentials, mapped Document Types, published state and application logs. Background export failures are logged. |
+| Export fails or data does not appear | Check the Integration tracker connection, credentials, mapped Document Types, published state and application logs. Background export failures are logged. |
 | Views are missing or attributed to a different entity | Check tracking middleware, mapping/view settings, canonical entity IDs and the visitor identity. See [entity mapping and tracking](entity-mapping.md). |
 | Referenced text becomes stale | Export the containing page after reference changes; dependent pages are not always refreshed automatically. |
 

@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
 using Relewise.Client.Requests;
-using Relewise.Integrations.Umbraco.Services;
 using Umbraco.Commerce.Common;
 using Umbraco.Commerce.Core.Models;
 using Umbraco.Commerce.Core.Services;
@@ -23,7 +23,7 @@ internal sealed class CommerceTracking(
     IRelewiseOrderLineIdResolver lineIds,
     IRelewiseUserLocator locator,
     IHttpContextAccessor http,
-    IExportContentService export,
+    [FromKeyedServices(Constants.ClientNames.BehavioralTracking)] ITracker tracker,
     ILogger<CommerceTracking> logger)
 {
     private const string TemporaryId = "rwCommerceTemporaryId";
@@ -146,8 +146,7 @@ internal sealed class CommerceTracking(
 
     private Task SendAsync(Trackable request)
     {
-        ITracker? tracker = export.GetTrackerOrNull();
-        return tracker?.TrackAsync([request], CancellationToken.None) ?? Task.CompletedTask;
+        return tracker.TrackAsync([request], CancellationToken.None);
     }
 
     private async Task SafelyAsync(string eventType, Guid orderId, Func<Task> action)

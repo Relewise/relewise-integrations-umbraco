@@ -9,6 +9,7 @@ using Relewise.Integrations.Umbraco.Controllers.Messages;
 using Relewise.Integrations.Umbraco.Mapping;
 using Relewise.Integrations.Umbraco.Search;
 using Relewise.Integrations.Umbraco.Search.Mapping;
+using Relewise.Integrations.Umbraco.Tests.Indexing;
 
 namespace Relewise.Integrations.Umbraco.Tests.Dashboard;
 
@@ -292,7 +293,6 @@ public class DashboardConfigurationTests
                 Constants.ClientNames.Integration,
                 named =>
                 {
-                    named.Tracker.Timeout = TimeSpan.FromSeconds(120);
                     named.Searcher.Timeout = TimeSpan.FromSeconds(12);
                     named.Searcher.ServerUrl = new Uri("https://localhost:5001/");
                 });
@@ -304,9 +304,13 @@ public class DashboardConfigurationTests
             Assert.IsType<ConfigurationViewModel>(Assert.IsType<OkObjectResult>(controller.Configuration()).Value);
 
         Assert.Equal(
-            ["Tracker", "Searcher", "Data accessor"],
+            ["Tracker", "Searcher", "Data accessor", "Behavioral tracker"],
             snapshot.IntegrationClients.Select(client => client.Name));
         Assert.Equal(120, snapshot.IntegrationClients.First().Options.Timeout);
+        DashboardClientViewModel behavioral =
+            Assert.Single(snapshot.IntegrationClients, client => client.Name == "Behavioral tracker");
+        Assert.Equal(2, behavioral.Options.Timeout);
+        Assert.Equal("https://localhost:5000/", behavioral.Options.ServerUrl);
 
         DashboardClientViewModel searcher =
             Assert.Single(snapshot.IntegrationClients, client => client.Name == "Searcher");
@@ -339,9 +343,10 @@ public class DashboardConfigurationTests
         var snapshot =
             Assert.IsType<ConfigurationViewModel>(Assert.IsType<OkObjectResult>(controller.Configuration()).Value);
 
-        Assert.Equal(3, snapshot.IntegrationClients.Count);
+        Assert.Equal(4, snapshot.IntegrationClients.Count);
         Assert.Empty(snapshot.Named);
         Assert.All(snapshot.IntegrationClients, client => Assert.Null(client.Options.ServerUrl));
+        Assert.Single(snapshot.IntegrationClients.Select(client => client.Options.DatasetId).Distinct());
     }
 
     [Fact]
@@ -610,9 +615,8 @@ public class DashboardConfigurationTests
     {
         var services = new ServiceCollection();
 
-        services.AddSingleton<RelewiseUmbracoConfiguration.Configure>((options, _) => options.MapContent("article"));
-        services.AddSingleton<RelewiseUmbracoConfiguration>();
         services.AddRelewise(configure);
+        new UmbracoSearchTestBuilder(services).AddRelewise(options => options.MapContent("article"));
 
         return services.BuildServiceProvider();
     }

@@ -19,6 +19,13 @@ integration.
 
 ### Existing mapping and tracking
 
+Page views now use a two-second SDK timeout instead of a five-second middleware timer.
+They still honor request cancellation. An integration timeout override now applies to exports
+only. A custom tracker implementation returned by the client factory keeps its own timeout
+and no longer has the middleware timer. See [tracker settings](validation-and-troubleshooting.md).
+The dashboard appends a behavioral tracker to the three existing integration clients.
+Consumers should select clients by name instead of assuming a fixed count.
+
 Existing `AddContentType(...)`, `TrackContentViews()` and `IContentTypeMapping`
 implementations remain functional. Numeric node IDs and existing `AutoMap()` output
 remain the defaults for existing configurations. Synchronous converters remain

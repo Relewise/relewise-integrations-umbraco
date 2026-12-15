@@ -7,7 +7,6 @@ using Relewise.Client.DataTypes;
 using Relewise.Client.Requests;
 using Relewise.Integrations.Umbraco.Commerce;
 using Relewise.Integrations.Umbraco.Commerce.Tracking;
-using Relewise.Integrations.Umbraco.Services;
 using Umbraco.Commerce.Common;
 using Umbraco.Commerce.Core.Events.Notification;
 using Umbraco.Commerce.Core.Models;
@@ -216,8 +215,6 @@ public class CommerceTrackingTests
                 _events.AddRange(events);
             })
             .Returns(Task.CompletedTask);
-        var export = new Mock<IExportContentService>();
-        export.Setup(value => value.GetTrackerOrNull()).Returns(tracker.Object);
 
         return new CommerceTracking(
             Mock.Of<IUnitOfWorkProvider>(),
@@ -226,7 +223,7 @@ public class CommerceTrackingTests
             new OrderLineIdResolverStub(),
             _locator.Object,
             _http,
-            export.Object,
+            tracker.Object,
             NullLogger<CommerceTracking>.Instance);
     }
 

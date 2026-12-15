@@ -426,8 +426,14 @@ export class RelewiseDashboardElement extends UmbLitElement {
                 ? this.renderConnectionTable(namedConnections, 'Named connections')
                 : html`<p>No named connections are configured.</p>`}
             <details><summary>Connections used by the Umbraco integration</summary>
-                <p>These resolved connections are used for export and views (Tracker), search (Searcher), and entity reads (Data accessor). Integration-specific settings can override the default connection, including a longer Tracker timeout for exports.</p>
-                ${this.renderConnectionTable(configuration.integrationClients.map(client => ({ ...client, configuration: 'Umbraco integration' })), 'Umbraco integration connections', false)}
+                <p>The integration tracker sends exports and publication updates.
+                    The behavioral tracker sends page views, basket changes and purchases.
+                    By default, exports have a 120-second timeout and behavioral events have a 2-second timeout.</p>
+                ${this.renderConnectionTable(configuration.integrationClients.map(client => ({
+                    ...client,
+                    name: client.name === 'Tracker' ? 'Integration tracker' : client.name,
+                    configuration: 'Umbraco integration',
+                })), 'Umbraco integration connections', false)}
             </details>
             <p><a href="https://github.com/Relewise/relewise-sdk-csharp-extensions#reading-configuration" target="_blank" rel="noopener noreferrer" aria-label="SDK configuration (opens in a new tab)">SDK configuration <span aria-hidden="true">↗</span></a> · <a href=${this.docs + 'validation-and-troubleshooting.md'} target="_blank" rel="noopener noreferrer" aria-label="Troubleshooting (opens in a new tab)">Troubleshooting <span aria-hidden="true">↗</span></a></p>
         </uui-box>`;
