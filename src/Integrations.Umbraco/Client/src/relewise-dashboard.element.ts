@@ -3,6 +3,7 @@ import { UmbLitElement } from '@umbraco-cms/backoffice/lit-element';
 import { umbConfirmModal } from '@umbraco-cms/backoffice/modal';
 import { ConfigurationViewModel, RelewiseDashboard } from './api';
 import type { ClientOptionsViewObject, DashboardMappingViewModel, DashboardSearchProviderViewModel } from './api/types.gen';
+import { getViewStatus, hasBehavioralTracker } from './view-status';
 
 @customElement('relewise-dashboard')
 export class RelewiseDashboardElement extends UmbLitElement {
@@ -131,9 +132,9 @@ export class RelewiseDashboardElement extends UmbLitElement {
         await this.exportEntities(true);
     }
 
-    private renderViewStatus(trackViews: boolean, middlewareEnabled: boolean) {
-        const color = !trackViews ? 'default' : middlewareEnabled ? 'positive' : 'warning';
-        return html`<uui-tag color=${color}>${!trackViews ? 'Not configured' : middlewareEnabled ? 'Enabled' : 'Middleware missing'}</uui-tag>`;
+    private renderViewStatus(trackViews: boolean, configuration: ConfigurationViewModel) {
+        const { color, label } = getViewStatus(trackViews, configuration);
+        return html`<uui-tag color=${color}>${label}</uui-tag>`;
     }
 
     private renderOverview(configuration: ConfigurationViewModel) {
@@ -155,7 +156,7 @@ export class RelewiseDashboardElement extends UmbLitElement {
                 <div><dt>Dataset ID</dt><dd class="identifier">${configuration.connection?.datasetId ?? 'Unavailable'}</dd></div>
                 <div><dt>Server</dt><dd>${configuration.connection?.serverUrl ?? 'Relewise default server'}</dd></div>
                 <div><dt>Automatic indexing</dt><dd><uui-tag color=${exports ? 'positive' : 'default'}>${exports ? 'Configured' : 'No exported mappings'}</uui-tag></dd></div>
-                <div><dt>Automatic view tracking</dt><dd>${this.renderViewStatus(views, configuration.contentMiddlewareEnabled)}</dd></div>
+                <div><dt>Automatic view tracking</dt><dd>${this.renderViewStatus(views, configuration)}</dd></div>
                 <div><dt>Default published-content search</dt><dd>${configuration.defaultPublishedContentProviderAlias ?? 'No Relewise default configured'}</dd></div>
             </dl>
             ${views && !configuration.contentMiddlewareEnabled ? html`<p role="status">Automatic views require the tracking middleware. See <a href=${this.docs + 'entity-mapping.md'} target="_blank" rel="noopener noreferrer">tracking setup</a>.</p>` : ''}
@@ -267,7 +268,7 @@ export class RelewiseDashboardElement extends UmbLitElement {
                         <td>${mapping.parentDocumentTypeAlias ? html`Variant of Product<br /><small>Parent: ${mapping.parentDocumentTypeAlias}</small>` : mapping.entityType}</td>
                         <td>${mapping.idSource}</td>
                         <td><uui-tag color=${mapping.export ? 'positive' : 'default'}>${mapping.export ? 'Configured' : 'Not configured'}</uui-tag></td>
-                        <td>${this.renderViewStatus(mapping.trackViews, configuration.contentMiddlewareEnabled)}</td>
+                        <td>${this.renderViewStatus(mapping.trackViews, configuration)}</td>
                         <td><button class="detail-toggle" type="button" aria-label=${`${expanded ? 'Hide' : 'Show'} mapping details for ${mapping.documentTypeAlias}`} aria-expanded=${expanded} aria-controls=${detailsId} @click=${() => this.toggleMapping(mapping.documentTypeAlias)}>${expanded ? 'Hide details' : 'Details'}</button></td>
                     </tr>
                     <tr ?hidden=${!expanded}><td colspan="6" id=${detailsId}>${expanded ? this.renderMappingDetails(mapping) : ''}</td></tr>`;
@@ -429,7 +430,7 @@ export class RelewiseDashboardElement extends UmbLitElement {
                 <p>The integration tracker sends exports and publication updates.
                     The behavioral tracker sends page views, basket changes and purchases.
                     Each named client inherits the default connection independently.</p>
-                ${configuration.integrationClients.some(client => client.name === 'Behavioral tracker')
+                ${hasBehavioralTracker(configuration)
                     ? html`<p>Configure <code>Relewise_UmbracoClientName</code> for exports and
                         <code>Relewise_UmbracoBehavioralTracking</code> for behavioral events.</p>`
                     : html`<p role="alert">Behavioral tracking is unavailable. Configure a default SDK connection
