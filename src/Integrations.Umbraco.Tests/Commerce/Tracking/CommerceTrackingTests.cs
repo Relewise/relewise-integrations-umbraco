@@ -48,7 +48,7 @@ public class CommerceTrackingTests
         await tracking.SendCartAsync(_orderId, previous: null, CancellationToken.None);
 
         _http.HttpContext = null;
-        Assert.Empty(await tracking.IdentityChangesAsync(saved, CancellationToken.None));
+        Assert.Empty(await tracking.IdentityChangesAsync(saved));
         await tracking.FinalizedAsync(saved, CancellationToken.None);
 
         Assert.Collection(
@@ -104,7 +104,7 @@ public class CommerceTrackingTests
     private static async Task<OrderReadOnly> SaveIdentityAsync(CommerceTracking tracking, OrderState state)
     {
         var order = CommerceTestEntities.Create<OrderReadOnly>(state);
-        foreach ((string key, PropertyValue value) in await tracking.IdentityChangesAsync(order, CancellationToken.None))
+        foreach ((string key, PropertyValue value) in await tracking.IdentityChangesAsync(order))
         {
             state.Properties[key] = value;
         }
@@ -166,14 +166,60 @@ public class CommerceTrackingTests
         _locator.Verify(locator => locator.GetUserAsync(), Times.Never);
     }
 
-    private CommerceTracking Tracking()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BasketDeliveryHonorsRequestAndNotificationCancellation(bool cancelRequest)
+    {
+        using var request = new CancellationTokenSource();
+        using var notification = new CancellationTokenSource();
+        _http.HttpContext = new DefaultHttpContext { RequestAborted = request.Token };
+        _orders.Setup(service => service.GetOrderAsync(_orderId))
+            .ReturnsAsync(Basket(quantity: 1m, lineTotal: 42m, subtotal: 39m));
+
+        Action cancel = (cancelRequest ? request : notification).Cancel;
+        var cancelled = false;
+        CommerceTracking tracking = Tracking(token =>
+        {
+            cancel();
+            cancelled = token.IsCancellationRequested;
+            token.ThrowIfCancellationRequested();
+        });
+
+        await tracking.SendCartAsync(_orderId, previous: null, notification.Token);
+
+        Assert.True(cancelled);
+        Assert.Empty(_events);
+    }
+
+    [Fact]
+    public async Task PurchaseUsesNotificationTokenEvenWhenRequestIsAborted()
+    {
+        using var notification = new CancellationTokenSource();
+        _http.HttpContext = new DefaultHttpContext { RequestAborted = new CancellationToken(canceled: true) };
+        OrderReadOnly saved = Basket(quantity: 1m, lineTotal: 42m, subtotal: 39m);
+        _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
+
+        CancellationToken received = default;
+        CommerceTracking tracking = Tracking(token => received = token);
+        await tracking.FinalizedAsync(saved, notification.Token);
+
+        Assert.Equal(notification.Token, received);
+        Assert.IsType<RelewiseOrder>(Assert.Single(_events));
+    }
+
+    private CommerceTracking Tracking(Action<CancellationToken>? onSend = null)
     {
         var currencies = new Mock<ICurrencyService>();
         currencies.Setup(service => service.GetCurrencyAsync(_currencyId))
             .ReturnsAsync(CommerceTestEntities.Currency(_currencyId, _storeId, "GBP"));
         var tracker = new Mock<ITracker>();
         tracker.Setup(value => value.TrackAsync(It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<Trackable>, CancellationToken>((events, _) => _events.AddRange(events))
+            .Callback<IEnumerable<Trackable>, CancellationToken>((events, token) =>
+            {
+                onSend?.Invoke(token);
+                _events.AddRange(events);
+            })
             .Returns(Task.CompletedTask);
         var export = new Mock<IExportContentService>();
         export.Setup(value => value.GetTrackerOrNull()).Returns(tracker.Object);

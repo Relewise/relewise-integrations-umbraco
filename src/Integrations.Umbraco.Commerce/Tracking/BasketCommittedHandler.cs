@@ -12,7 +12,6 @@ internal sealed class BasketCommittedHandler(CommerceTrackingScope scope)
         return scope.RunAsync(
             nameof(BasketCommittedNotification),
             notification.OrderId,
-            tracking => tracking.SendCartAsync(
-                notification.OrderId, notification.Previous, CancellationToken.None));
+            tracking => tracking.SendCartAsync(notification.OrderId, notification.Previous, token));
     }
 }

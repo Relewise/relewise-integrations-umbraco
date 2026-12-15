@@ -30,20 +30,21 @@ internal sealed class CommerceTracking(
     private const string AuthenticatedId = "rwCommerceAuthenticatedId";
     private const string CartEvent = "cart";
     private const string OrderEvent = "order";
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
     private readonly HashSet<Guid> _purchases = [];
 
     public Task SavingAsync(CommerceOrder order, CancellationToken token)
     {
-        return SafelyAsync(CartEvent, order.Id, async bounded =>
+        return SafelyAsync(CartEvent, order.Id, async () =>
         {
+            token.ThrowIfCancellationRequested();
+
             IUnitOfWork? unit = units.Current;
             if (unit == null || order.IsFinalizing || order.IsProcessing || order.IsFinalized)
             {
                 return;
             }
 
-            Dictionary<string, PropertyValue> changes = await IdentityChangesAsync(order, bounded);
+            Dictionary<string, PropertyValue> changes = await IdentityChangesAsync(order);
             if (changes.Count > 0)
             {
                 await order.SetPropertiesAsync(changes);
@@ -60,18 +61,20 @@ internal sealed class CommerceTracking(
                 return;
             }
 
-            OrderReadOnly? previous = order.IsNew ? null : await orders.GetOrderAsync(order.Id).WaitAsync(bounded);
+            OrderReadOnly? previous = order.IsNew ? null : await orders.GetOrderAsync(order.Id);
             var committed = new BasketCommittedNotification(
                 order.Id, previous == null ? null : BasketSnapshot.Read(previous, lineIds));
             unit.Items[key] = committed;
             unit.QueueNotification(committed);
-        }, token);
+        });
     }
 
     public Task FinalizedAsync(OrderReadOnly order, CancellationToken token)
     {
-        return SafelyAsync(OrderEvent, order.Id, async bounded =>
+        return SafelyAsync(OrderEvent, order.Id, async () =>
         {
+            token.ThrowIfCancellationRequested();
+
             if (!_purchases.Add(order.Id))
             {
                 return;
@@ -79,21 +82,19 @@ internal sealed class CommerceTracking(
 
             // Commerce publishes this notification after the outer unit commits. Its order snapshot can
             // predate OrderSaving, so read the committed identity and totals for a server-side callback.
-            OrderReadOnly saved = await orders.GetOrderAsync(order.Id).WaitAsync(bounded) ?? order;
+            OrderReadOnly saved = await orders.GetOrderAsync(order.Id) ?? order;
             if (OrderUser(saved) is not { } user)
             {
                 return;
             }
 
             BasketSnapshot basket = BasketSnapshot.Read(saved, lineIds);
-            Money subtotal = await SubtotalAsync(basket, bounded);
-            await SendAsync(new RelewiseOrder(user, subtotal, saved.OrderNumber, basket.Items()), bounded);
-        }, token);
+            Money subtotal = await SubtotalAsync(basket);
+            await SendAsync(new RelewiseOrder(user, subtotal, saved.OrderNumber, basket.Items()), token);
+        });
     }
 
-    public async Task<Dictionary<string, PropertyValue>> IdentityChangesAsync(
-        OrderReadOnly order,
-        CancellationToken token)
+    public async Task<Dictionary<string, PropertyValue>> IdentityChangesAsync(OrderReadOnly order)
     {
         var changes = new Dictionary<string, PropertyValue>();
         if (http.HttpContext == null)
@@ -101,7 +102,7 @@ internal sealed class CommerceTracking(
             return changes;
         }
 
-        User user = await locator.GetUserAsync().WaitAsync(token);
+        User user = await locator.GetUserAsync();
         string? authenticated = Present(user.AuthenticatedId);
         Change(AuthenticatedId, authenticated);
         Change(TemporaryId, authenticated == null ? Present(user.TemporaryId) : null);
@@ -119,9 +120,16 @@ internal sealed class CommerceTracking(
 
     public Task SendCartAsync(Guid orderId, BasketSnapshot? previous, CancellationToken token)
     {
-        return SafelyAsync(CartEvent, orderId, async bounded =>
+        return SafelyAsync(CartEvent, orderId, async () =>
         {
-            OrderReadOnly? saved = await orders.GetOrderAsync(orderId).WaitAsync(bounded);
+            CancellationToken request = http.HttpContext?.RequestAborted ?? CancellationToken.None;
+            using CancellationTokenSource? linked = request.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(token, request)
+                : null;
+            CancellationToken delivery = linked?.Token ?? token;
+            delivery.ThrowIfCancellationRequested();
+
+            OrderReadOnly? saved = await orders.GetOrderAsync(orderId);
             if (saved == null || saved.IsFinalizing || saved.IsProcessing || saved.IsFinalized ||
                 OrderUser(saved) is not { } user)
             {
@@ -131,15 +139,15 @@ internal sealed class CommerceTracking(
             BasketSnapshot basket = BasketSnapshot.Read(saved, lineIds);
             if (basket.ChangedFrom(previous))
             {
-                Money subtotal = await SubtotalAsync(basket, bounded);
-                await SendAsync(new Cart(user, subtotal, basket.Items()), bounded);
+                Money subtotal = await SubtotalAsync(basket);
+                await SendAsync(new Cart(user, subtotal, basket.Items()), delivery);
             }
-        }, token);
+        });
     }
 
-    private async Task<Money> SubtotalAsync(BasketSnapshot basket, CancellationToken token)
+    private async Task<Money> SubtotalAsync(BasketSnapshot basket)
     {
-        CurrencyReadOnly currency = await currencies.GetCurrencyAsync(basket.CurrencyId).WaitAsync(token)
+        CurrencyReadOnly currency = await currencies.GetCurrencyAsync(basket.CurrencyId)
             ?? throw new InvalidOperationException($"Currency '{basket.CurrencyId}' is unavailable.");
 
         return new Money(currency.Code, basket.Subtotal);
@@ -148,20 +156,14 @@ internal sealed class CommerceTracking(
     private Task SendAsync(Trackable request, CancellationToken token)
     {
         ITracker? tracker = export.GetTrackerOrNull();
-        return tracker?.TrackAsync([request], token).WaitAsync(token) ?? Task.CompletedTask;
+        return tracker?.TrackAsync([request], token) ?? Task.CompletedTask;
     }
 
-    private async Task SafelyAsync(
-        string eventType,
-        Guid orderId,
-        Func<CancellationToken, Task> action,
-        CancellationToken token)
+    private async Task SafelyAsync(string eventType, Guid orderId, Func<Task> action)
     {
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(Timeout);
-            await action(timeout.Token);
+            await action();
         }
         catch (Exception error)
         {
