@@ -1,6 +1,6 @@
 ---
 name: upgrade-dependencies
-description: Upgrade NuGet, npm, and Umbraco dependencies across the integration, dashboard, DemoStorefront and tests. Use when asked to refresh dependencies, upgrade Umbraco, maintain package versions, or prepare dependency-upgrade PRs. Preserve version-range policies, validate both frontends and local storefront behavior, and deliver through the Trello-linked branch and PR workflow.
+description: Inventory or upgrade NuGet, npm and Umbraco dependencies in relewise-integrations-umbraco. Use for dependency audits, refreshes and upgrade PRs. Explicit upgrades include validation and shared Trello delivery by default.
 ---
 
 # Upgrade Dependencies
@@ -22,12 +22,42 @@ Inspect the solution and dependency manifests at execution time so newly added p
 are not missed. Include test SDKs, runners and assertion/mocking libraries in the review;
 do not restrict upgrades to production dependencies.
 
-Deliver a pushed branch and GitHub PR linked to the required Trello card.
+## Upgrade scope and delivery
 
-## Required Input
-Require a Trello card URL for the dependency-upgrade task.
+An explicit upgrade invocation authorizes Trello, commit, push and PR creation by default. Never publish packages, merge or deploy. Respect narrower requests.
 
-If the initial prompt does not include a Trello URL, ask for it before running upgrade work. Put the Trello URL as the first non-empty line of the PR body.
+Choose one path. These scope rules override later Git and delivery instructions.
+
+- Inventory or audit only: run read-only checks and stop before Git changes or external writes.
+- Local only: inspect local status and diff, preserve unrelated work and stop on overlapping edits. Skip Git preflight, branch changes, remote Git operations, card requirements, both handoffs and delivery. Use read-only discovery, apply eligible changes locally, run repository validation, report and stop.
+- Full delivery: before fresh preflight, inspect local status, branch and diff. Use the global skill for read-only card lookup. Check the task context, existing branches, cards and PRs for a matching unfinished run. This lookup must not create anything. If matched, use Resume. Otherwise use New full delivery.
+
+### Resume: existing full delivery
+
+For a card without an existing branch or implementation, follow New full delivery with that card. Otherwise verify the task, branch, diff and card. Preserve their identifiers and any in-scope edits. Use the existing worktree on the task branch or switch safely to it from a clean checkout. Stop if unrelated work makes this unsafe, the match is ambiguous or the branch cannot be verified. Confirm `git branch --show-current` matches the task branch before continuing. Skip new-run preflight, discovery and branch creation. Continue at the first unfinished step, including validation and delivery even if the updated branch now looks current.
+
+### Read-only discovery
+
+Apply all exclusions, range rules and compatibility policies below before deciding what qualifies. Keep reports outside the checkout. Do not edit manifests or lockfiles during discovery.
+
+- NuGet: inspect declarations and query configured feeds for eligible stable versions. During inventory, audit and discovery, run all .NET commands (including outdated and vulnerability reports) in a disposable copy outside the checkout, with report output in a temporary directory. Never run the later update scripts during discovery.
+
+- npm: inspect each in-scope manifest and lockfile. Compare direct registry dependencies with stable releases using `npm view <package> versions --json` without installing. If using `npm outdated --json`, exit 1 can indicate outdated packages. Check the JSON and errors before interpreting it. Defer all installs and lockfile regeneration until implementation.
+
+### New full delivery only
+
+1. Apply repository preflight. When a card is supplied, invoke **Start work** in the global `$deliver-pr-with-trello` skill with that card before discovery.
+2. Run read-only discovery. Stop and report incomplete results on failure. If no updates qualify, record the result on any supplied card and stop without creating a card, branch or PR.
+3. For eligible changes, inspect local and remote branches and all PRs including closed ones. If no card was supplied, invoke **Start work** with that context. This phase must search for matching cards and reuse a confirmed match before considering creation. If an unfinished run is identified, leave this procedure immediately and follow Resume instead of step 4. For a new run, resolve the sequence across all three sources before creating a card. Exclude the supplied or reused task card itself from collision checks. Require a card before implementation and for every PR.
+4. Create the selected branch before editing. Apply the repository upgrade rules and validation below.
+
+With the local start date, use `chore/upgrade-dependencies-yyyyMMdd`, PR title `chore: upgrade dependencies (yyyy-MM-dd)` and new card title `Upgrade dependencies (yyyy-MM-dd)` with the shared routing prefix. For another independent run that day use the next unused sequence across branches, PRs and cards, e.g. branch ending `-2` and both titles ending `(2026-12-15 #2)`. Never overwrite an existing branch.
+
+### Full delivery only
+
+After validation, review the diff. Pass only intended dependency and compatibility changes to **Deliver work** in `$deliver-pr-with-trello`, targeting `main`. Supply versions before and after, fixes, deferrals with reasons and validation results for the card and PR. Let the global skill own delivery and review. Report the branch, card and PR links when created.
+
+If the global skill is unavailable, stop before the first required lookup or handoff. Ask the user to sync the shared OneDrive folder `Development/Codex/.agents/skills/deliver-pr-with-trello` and expose it globally. On Windows, a directory junction at `$CODEX_HOME/skills/deliver-pr-with-trello` (default `~/.codex/skills/deliver-pr-with-trello`) can point to their local synced skill folder containing `SKILL.md`. Reload skills and resume. Never bypass the handoff.
 
 ## Preflight Git Safety
 Run all commands from the repository root.
@@ -65,25 +95,6 @@ Abort if this fails or is not fast-forward.
 
 Do not continue when any preflight step fails.
 
-## Branch Creation
-Create a monthly branch with two-digit month format:
-
-```powershell
-$stamp = Get-Date -Format 'yyyyMM'
-$branchName = "chore/upgrade-dependencies-$stamp"
-```
-
-Abort if `$branchName` already exists locally or remotely:
-```powershell
-git show-ref --verify --quiet "refs/heads/$branchName"
-git ls-remote --exit-code --heads origin $branchName
-```
-
-Create and switch:
-```powershell
-git switch -c $branchName
-```
-
 ## Version Range Preservation
 Preserve existing dependency declaration styles.
 
@@ -101,11 +112,12 @@ npm rules:
 - Do not rewrite comparator ranges such as `>=1.1.6 <2.0.0` to caret, tilde, or exact versions.
 - Do not rewrite wildcard/range declarations such as `^*`; keep them unchanged unless the user explicitly asks for a different policy.
 - When updating pinned npm versions, keep them pinned. When updating caret versions, keep caret versions.
+- Assess upgrades against current repository requirements, supported-version baselines, upstream compatibility requirements, and validation/audit results. An exact version alone does not prohibit upgrading. Preserve compatibility constraints and document the reason for any deferral.
 - For the dashboard, treat the TypeScript compiler and frontend bundler as part of the Umbraco backoffice compatibility surface. Before upgrading its `typescript` or `vite`, inspect the frontend `package.json` at the exact target Umbraco release tag.
 - Do not upgrade the dashboard's `typescript` or `vite` to a major version newer than the version used by the target Umbraco release. Use that release's major/baseline versions, preserving this repository's existing range prefixes.
 - A successful local dashboard compile does not by itself justify moving ahead of Umbraco's toolchain. Only exceed Umbraco's TypeScript or Vite major when the user explicitly accepts that compatibility risk.
 - DemoStorefront's frontend is independent of the backoffice toolchain. Upgrade Vue, `@vitejs/plugin-vue` and Vite as a compatible set using their peer/engine requirements. Do not force it onto the dashboard's Vite version.
-- Regenerate the lockfile so `@umbraco-cms/backoffice` resolves to the same Umbraco version being validated, while preserving its existing declaration style in `package.json`.
+- For the shared dashboard, preserve the `@umbraco-cms/backoffice` compile baseline for the oldest supported CMS version, independently of the latest DemoStorefront or runtime validation target. Keep the lockfile aligned with that baseline and preserve the declaration style. Raise it only when a concrete compatibility requirement justifies changing the supported minimum; a newer sample host does not justify the change.
 - Check Node/npm requirements in both frontend manifests and their target toolchains, including `@umbraco-cms/backoffice`. Use a build environment satisfying both; align workflow versions and documented prerequisites when necessary. Report validation as incomplete if those requirements are not met.
 
 Record skipped or preserved ranged dependencies in both the PR body and final output.
@@ -113,7 +125,7 @@ Record skipped or preserved ranged dependencies in both the PR body and final ou
 ## Umbraco Upgrade Rules
 Upgrade Umbraco deliberately as one compatible set.
 
-- Treat all `Umbraco.Cms*` NuGet packages as a coordinated group. Align pinned versions in DemoStorefront and both test projects to the same validation target; check the resolved dashboard backoffice version against that target.
+- Treat all `Umbraco.Cms*` NuGet packages as a coordinated group within each supported-major build profile. Align pinned sample and test versions with their intended validation target; keep the shared dashboard's compile baseline separate, as specified above.
 - In `src/Integrations.Umbraco/Integrations.Umbraco.csproj`, preserve the package project's compatibility range and do not raise the lower bound just because the sample or validation target is upgraded. For example, keep `[17.0.0,18)` as `[17.0.0,18)` unless package code needs a newer minimum; do not change it to `17.x.y`, `[17.x.y,18)`, or `[17.x.y,19)` without a concrete compatibility reason.
 - In `samples/Integrations.Umbraco.DemoStorefront/Integrations.Umbraco.DemoStorefront.csproj`, keep exact Umbraco package versions exact and align all sample Umbraco packages to the same target version. The sample project is only a validation/sample host and must not drive the package project's minimum supported Umbraco version.
 - Keep `@umbraco-cms/backoffice` in `src/Integrations.Umbraco/Client/package.json` in its existing declaration style. If it is `^*`, do not change it.
@@ -165,6 +177,7 @@ versions, and apply the distinct toolchain policies above.
 - Run `npm ci` to prove a clean, reproducible install from each resulting lockfile,
   followed by an explicit production build. Do not rely on MSBuild's incremental
   targets, which can skip frontend compilation when generated output already exists.
+- Capture baseline and candidate dependency audit reports in disposable copies outside the checkout. Compare individual advisories and resolved versions, including newly introduced findings and transitive downgrades; a lower total finding count or successful build is not sufficient evidence. If an upgrade forces a patched dependency to a vulnerable version, defer or revert that upgrade unless an eligible compatible release resolves it. Do not force overrides, suppress findings or introduce dependency exceptions. Report pre-existing findings separately, and investigate failed audit requests rather than treating them as clean results.
 
 For each client, check the command exit code and restore the working directory:
 
@@ -190,6 +203,15 @@ foreach ($clientProject in $clientProjects) {
 Record dependency changes, intentional skips and lockfile changes separately for
 the dashboard and storefront. Distinguish a clean `npm ci` install from deleting
 and regenerating a lockfile.
+
+### Dashboard compatibility validation
+
+For changes to the backoffice package, OpenAPI generator or dashboard toolchain:
+
+- Compile against the preserved minimum backoffice baseline and test the resulting dashboard against the latest release in every supported CMS major. Use isolated installed-package hosts; do not infer dashboard runtime compatibility from backend compatibility tests or the latest sample host alone.
+- Verify login, authenticated configuration loading and export in desktop and mobile layouts, checking browser errors and API responses. Keep authentication behavior compatible across supported majors.
+- For a generator upgrade, actually regenerate the client from each supported major's live OpenAPI schema in a disposable copy, compile the regenerated client and exercise its dashboard authentication and export behavior. Importing the generator or compiling previously generated files is not sufficient. Use the schema endpoint appropriate to each CMS major and do not commit local URLs or credentials.
+- Record the CMS versions, compile baseline, generator versions and observed results. Keep the upgrade unverified when a required check fails or cannot run; do not replace missing evidence with a successful check on another major.
 
 ## Resolve Upgrade Fallout
 Fix compatibility issues directly caused by upgraded packages, including:
@@ -273,57 +295,29 @@ limitations. A build alone is not a storefront smoke test.
 Treat failed validation or missing required smoke coverage as blocking unless the
 user explicitly accepts the limitation.
 
-## Commit, Push, and Pull Request
-Commit dependency and direct compatibility fixes on the upgrade branch.
+## Repository PR content
 
-Push:
-```powershell
-git push -u origin $branchName
-```
+Include these details below the card link. Replace placeholders with actual results.
 
-Create a PR. Prefer GitHub CLI when available:
-```powershell
-$prBodyPath = Join-Path $env:TEMP "umbraco-upgrade-dependencies-pr-body.md"
-$prBodyTemplate = @'
-__TRELLO_CARD_URL__
-
-## Summary
+### Summary
 - <short summary of dependency upgrades>
 - <Umbraco upgrade summary, if applicable>
 - <dashboard and storefront dependency/lockfile changes, if npm changed>
 - <ranged dependencies preserved or skipped, if any>
 
-## Validation
+### Validation
 - `dotnet restore Relewise.Integrations.Umbraco.slnx`: <result>
 - Solution builds/tests in Debug and Release; namespace/using checks: <results>
 - Dashboard `npm ci` and `npm run build`: <results>
 - Storefront `npm ci` and `npm run build`: <results>
 - Local DemoStorefront smoke test, including fresh installation/Dataset and desktop/mobile: <results and gaps>
 
-## Notes
+### Notes
 - <known issues, intentional skips, or major-version constraints>
-'@
-$prBody = $prBodyTemplate -replace '__TRELLO_CARD_URL__', $TrelloCardUrl
-Set-Content -Path $prBodyPath -Value $prBody -Encoding utf8
-
-$prUrl = gh pr create --base main --head $branchName --title "chore: upgrade dependencies ($stamp)" --body-file $prBodyPath
-if ($LASTEXITCODE -ne 0) { throw 'gh pr create failed.' }
-Write-Host "PR URL: $prUrl"
-```
-
-Manual fallback:
-```powershell
-git push -u origin $branchName
-Write-Host "Create PR: https://github.com/Relewise/relewise-integrations-umbraco/compare/main...$branchName?expand=1"
-Write-Host "PR title: chore: upgrade dependencies ($stamp)"
-Write-Host "PR body file: $prBodyPath"
-```
 
 ## Output Expectations
 Provide a concise final summary with:
 
-- Trello link used.
-- Created branch name.
 - Updated NuGet packages grouped by project.
 - Updated npm packages grouped by dashboard and storefront.
 - Umbraco target version and range-preservation decisions.
@@ -333,5 +327,3 @@ Provide a concise final summary with:
 - Both frontend clean-install/build results and Node/npm versions used.
 - Local smoke scenarios, including fresh installation, preview, connected behavior, failure states and desktop/mobile coverage; disclose gaps and link sanitized evidence when available.
 - Lockfile changes for each frontend, distinguishing clean installs from full lockfile regeneration.
-- Pushed branch URL.
-- Created GitHub PR URL, or manual PR fallback instructions if automated PR creation was unavailable.
