@@ -82,8 +82,11 @@ public class ContentTrackingTests
 
         var services = new ServiceCollection();
 
+        var clients = new Mock<IRelewiseClientFactory>(MockBehavior.Strict);
+        clients.Setup(value => value.GetClient<ITracker>(Constants.ClientNames.BehavioralTracking))
+            .Returns(tracker.Object);
         services.AddSingleton(factory.Object);
-        services.AddKeyedSingleton(Constants.ClientNames.BehavioralTracking, tracker.Object);
+        services.AddSingleton(clients.Object);
         services.AddSingleton(
             new Mock<ITracker>(MockBehavior.Strict)
                 .Object); // An unrelated default client must not receive views.
@@ -183,6 +186,7 @@ public class ContentTrackingTests
 
         var clients = new Mock<IRelewiseClientFactory>();
 
+        clients.Setup(x => x.GetClient<ITracker>(Constants.ClientNames.BehavioralTracking)).Returns(tracker.Object);
         clients.Setup(x => x.GetClient<Relewise.Client.Search.ISearcher>(Constants.ClientNames.Integration))
             .Returns(searcher.Object);
 
@@ -191,7 +195,6 @@ public class ContentTrackingTests
         var services = new ServiceCollection();
 
         services.AddSingleton(contexts.Object);
-        services.AddKeyedSingleton(Constants.ClientNames.BehavioralTracking, tracker.Object);
         services.AddScoped<IRelewiseUserLocator>(_ =>
         {
             var locator = new Mock<IRelewiseUserLocator>();

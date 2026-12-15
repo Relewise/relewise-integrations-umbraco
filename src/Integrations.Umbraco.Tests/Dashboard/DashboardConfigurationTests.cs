@@ -318,12 +318,19 @@ public class DashboardConfigurationTests
     {
         const string apiKey = "test-credential-must-not-appear";
         var dataset = Guid.NewGuid();
+        var behavioralDataset = Guid.NewGuid();
         using ServiceProvider services = ConnectionServices(options =>
         {
             options.DatasetId = dataset;
             options.ApiKey = apiKey;
             options.ServerUrl = new Uri("https://localhost:5000/");
             options.Timeout = TimeSpan.FromSeconds(5);
+            options.Named.Add(Constants.ClientNames.BehavioralTracking, named =>
+            {
+                named.Tracker.DatasetId = behavioralDataset;
+                named.Tracker.Timeout = TimeSpan.FromSeconds(4);
+                named.Tracker.ServerUrl = new Uri("https://localhost:5002/");
+            });
             options.Named.Add("zebra", named => named.Timeout = TimeSpan.FromSeconds(15));
             options.Named.Add(
                 Constants.ClientNames.Integration,
@@ -345,15 +352,16 @@ public class DashboardConfigurationTests
         Assert.Equal(120, snapshot.IntegrationClients.First().Options.Timeout);
         DashboardClientViewModel behavioral =
             Assert.Single(snapshot.IntegrationClients, client => client.Name == "Behavioral tracker");
-        Assert.Equal(2, behavioral.Options.Timeout);
-        Assert.Equal("https://localhost:5000/", behavioral.Options.ServerUrl);
+        Assert.Equal(4, behavioral.Options.Timeout);
+        Assert.Equal("https://localhost:5002/", behavioral.Options.ServerUrl);
+        Assert.Equal(behavioralDataset, behavioral.Options.DatasetId);
 
         DashboardClientViewModel searcher =
             Assert.Single(snapshot.IntegrationClients, client => client.Name == "Searcher");
 
         Assert.Equal(12, searcher.Options.Timeout);
         Assert.Equal("https://localhost:5001/", searcher.Options.ServerUrl);
-        Assert.All(snapshot.IntegrationClients, client => Assert.Equal(dataset, client.Options.DatasetId));
+        Assert.All(snapshot.IntegrationClients.Take(3), client => Assert.Equal(dataset, client.Options.DatasetId));
         Assert.Equal(
             ["Default", "Alpha", "Default", "zebra"],
             snapshot.Named.Select(registration => registration.Name));
@@ -379,7 +387,9 @@ public class DashboardConfigurationTests
         var snapshot =
             Assert.IsType<ConfigurationViewModel>(Assert.IsType<OkObjectResult>(controller.Configuration()).Value);
 
-        Assert.Equal(4, snapshot.IntegrationClients.Count);
+        Assert.Equal(
+            ["Tracker", "Searcher", "Data accessor"],
+            snapshot.IntegrationClients.Select(client => client.Name));
         Assert.Empty(snapshot.Named);
         Assert.All(snapshot.IntegrationClients, client => Assert.Null(client.Options.ServerUrl));
         Assert.Single(snapshot.IntegrationClients.Select(client => client.Options.DatasetId).Distinct());

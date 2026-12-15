@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
+using Relewise.Client.Extensions;
 using Relewise.Integrations.Umbraco.Infrastructure.Mvc.Middlewares;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models.PublishedContent;
@@ -111,11 +112,14 @@ public class ViewDeliveryTests
                 new UmbracoContextReference(umbraco.Object, false, Mock.Of<IUmbracoContextAccessor>()));
             Tracker.Setup(value => value.TrackAsync(It.IsAny<ContentView>(), It.IsAny<CancellationToken>()))
                 .Returns((ContentView _, CancellationToken token) => track(token));
+            var clients = new Mock<IRelewiseClientFactory>(MockBehavior.Strict);
+            clients.Setup(value => value.GetClient<ITracker>(Constants.ClientNames.BehavioralTracking))
+                .Returns(Tracker.Object);
             var locator = new Mock<IRelewiseUserLocator>();
             locator.Setup(value => value.GetUserAsync()).ReturnsAsync(User.Anonymous());
             _services = new ServiceCollection()
                 .AddSingleton(contexts.Object)
-                .AddKeyedSingleton(Constants.ClientNames.BehavioralTracking, Tracker.Object)
+                .AddSingleton(clients.Object)
                 .AddSingleton(locator.Object)
                 .AddSingleton(Logger.Object)
                 .BuildServiceProvider();

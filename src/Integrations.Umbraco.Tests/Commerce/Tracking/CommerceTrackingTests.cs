@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
+using Relewise.Client.Extensions;
 using Relewise.Client.Requests;
 using Relewise.Integrations.Umbraco.Commerce;
 using Relewise.Integrations.Umbraco.Commerce.Tracking;
@@ -216,6 +217,10 @@ public class CommerceTrackingTests
             })
             .Returns(Task.CompletedTask);
 
+        var clients = new Mock<IRelewiseClientFactory>(MockBehavior.Strict);
+        clients.Setup(value => value.GetClient<ITracker>(Constants.ClientNames.BehavioralTracking))
+            .Returns(tracker.Object);
+
         return new CommerceTracking(
             Mock.Of<IUnitOfWorkProvider>(),
             _orders.Object,
@@ -223,7 +228,7 @@ public class CommerceTrackingTests
             new OrderLineIdResolverStub(),
             _locator.Object,
             _http,
-            tracker.Object,
+            clients.Object,
             NullLogger<CommerceTracking>.Instance);
     }
 

@@ -1,5 +1,5 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using Relewise.Client;
 using Relewise.Client.Extensions;
 using Relewise.Client.Extensions.DependencyInjection;
@@ -9,40 +9,26 @@ namespace Relewise.Integrations.Umbraco.Tests.Tracking;
 
 public class TrackerRegistrationTests
 {
-    [Fact]
-    public void CustomTrackerKeepsItsOwnDeliveryPolicy()
-    {
-        var services = new ServiceCollection();
-        new UmbracoSearchTestBuilder(services).AddRelewise();
-        var factory = new Mock<IRelewiseClientFactory>(MockBehavior.Strict);
-        var tracker = Mock.Of<ITracker>();
-        factory.Setup(value => value.GetClient<ITracker>(Constants.ClientNames.Integration)).Returns(tracker);
-        services.AddSingleton(factory.Object);
-
-        using ServiceProvider provider = services.BuildServiceProvider();
-        Assert.Same(tracker, provider.GetRequiredKeyedService<ITracker>(Constants.ClientNames.BehavioralTracking));
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void BehavioralTrackerUsesEffectiveIntegrationConnectionWithIndependentTimeout(bool sdkFirst)
+    public void TrackersInheritSdkDefaultsIndependently(bool sdkFirst)
     {
         var services = new ServiceCollection();
         var dataset = Guid.NewGuid();
-        var server = new Uri("https://localhost:5001/");
+        var integrationDataset = Guid.NewGuid();
 
         void Configure(RelewiseOptionsBuilder options)
         {
-            options.DatasetId = Guid.NewGuid();
+            options.DatasetId = dataset;
             options.ApiKey = "default-key";
             options.ServerUrl = new Uri("https://localhost:5000/");
             options.Tracker.Timeout = TimeSpan.FromSeconds(7);
-            options.Named.Add(Constants.ClientNames.Integration, integration =>
+            options.Named.Add("Relewise_UmbracoClientName", integration =>
             {
-                integration.Tracker.DatasetId = dataset;
+                integration.Tracker.DatasetId = integrationDataset;
                 integration.Tracker.ApiKey = "integration-key";
-                integration.Tracker.ServerUrl = server;
+                integration.Tracker.ServerUrl = new Uri("https://localhost:5001/");
             });
         }
 
@@ -57,17 +43,42 @@ public class TrackerRegistrationTests
         using ServiceProvider provider = services.BuildServiceProvider();
         var factory = provider.GetRequiredService<IRelewiseClientFactory>();
         var integration = factory.GetClient<ITracker>(Constants.ClientNames.Integration);
-        using var transport = new HttpClient();
-        integration.OverriddenHttpClient = transport;
-        var behavioral = provider.GetRequiredKeyedService<ITracker>(Constants.ClientNames.BehavioralTracking);
+        var behavioral = factory.GetClient<ITracker>(Constants.ClientNames.BehavioralTracking);
 
-        Assert.Same(transport, behavioral.OverriddenHttpClient);
         Assert.NotSame(integration, behavioral);
-        Assert.Same(behavioral, provider.GetRequiredKeyedService<ITracker>(Constants.ClientNames.BehavioralTracking));
+        Assert.Equal(integrationDataset, integration.DatasetId);
+        Assert.Equal("https://localhost:5001/", integration.ServerUrl);
         Assert.Equal(dataset, behavioral.DatasetId);
-        Assert.Equal(server.ToString(), behavioral.ServerUrl);
+        Assert.Equal("https://localhost:5000/", behavioral.ServerUrl);
+        Assert.Equal("default-key", factory.GetOptions<ITracker>(Constants.ClientNames.BehavioralTracking).ApiKey);
         Assert.Equal(TimeSpan.FromSeconds(2), behavioral.Timeout);
         Assert.Equal(TimeSpan.FromMinutes(2), integration.Timeout);
         Assert.Equal(TimeSpan.FromSeconds(7), factory.GetClient<ITracker>().Timeout);
+    }
+
+    [Fact]
+    public void NamedTrackerSettingsOverrideBothTimeoutsFromConfiguration()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Relewise:DatasetId"] = Guid.NewGuid().ToString(),
+            ["Relewise:ApiKey"] = "default-key",
+            ["Relewise:Named:Relewise_UmbracoClientName:Tracker:Timeout"] = "00:00:45",
+            ["Relewise:Named:Relewise_UmbracoBehavioralTracking:Tracker:Timeout"] = "00:00:04"
+        };
+        IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+
+        var services = new ServiceCollection();
+        services.AddRelewise(options => options.ReadFromConfiguration(configuration));
+        new UmbracoSearchTestBuilder(services).AddRelewise();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var factory = provider.GetRequiredService<IRelewiseClientFactory>();
+        var integration = factory.GetClient<ITracker>(Constants.ClientNames.Integration);
+        var behavioral = factory.GetClient<ITracker>(Constants.ClientNames.BehavioralTracking);
+
+        Assert.Equal(TimeSpan.FromSeconds(45), integration.Timeout);
+        Assert.Equal(TimeSpan.FromSeconds(4), behavioral.Timeout);
+        Assert.Equal(integration.DatasetId, behavioral.DatasetId);
     }
 }

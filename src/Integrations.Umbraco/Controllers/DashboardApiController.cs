@@ -112,7 +112,7 @@ public class DashboardApiController : RelewiseApiControllerBase
         }
 
         IRelewiseClientFactory clientFactory;
-        DashboardClientViewModel[] integrationClients;
+        List<DashboardClientViewModel> integrationClients;
 
         try
         {
@@ -124,8 +124,6 @@ public class DashboardApiController : RelewiseApiControllerBase
             }
 
             RelewiseClientOptions integration = clientFactory.GetOptions<ITracker>(Constants.ClientNames.Integration);
-            var behavioral =
-                _provider.GetRequiredKeyedService<ITracker>(Constants.ClientNames.BehavioralTracking);
 
             integrationClients =
             [
@@ -137,11 +135,17 @@ public class DashboardApiController : RelewiseApiControllerBase
                 new DashboardClientViewModel(
                     "Data accessor",
                     new ClientOptionsViewObject(
-                        clientFactory.GetOptions<IDataAccessor>(Constants.ClientNames.Integration))),
-                new DashboardClientViewModel(
-                    "Behavioral tracker",
-                    new ClientOptionsViewObject(integration, behavioral.Timeout))
+                        clientFactory.GetOptions<IDataAccessor>(Constants.ClientNames.Integration)))
             ];
+
+            if (clientFactory.Contains<ITracker>(Constants.ClientNames.BehavioralTracking))
+            {
+                RelewiseClientOptions behavioral =
+                    clientFactory.GetOptions<ITracker>(Constants.ClientNames.BehavioralTracking);
+                integrationClients.Add(new DashboardClientViewModel(
+                    "Behavioral tracker",
+                    new ClientOptionsViewObject(behavioral)));
+            }
         }
         catch (Exception ex)
         {
@@ -157,7 +161,10 @@ public class DashboardApiController : RelewiseApiControllerBase
         List<NamedOptionsViewObject> clients =
         [
             .. clientFactory.ClientNames
-                .Where(x => !Constants.ClientNames.Integration.Equals(x, StringComparison.OrdinalIgnoreCase))
+                .Where(name => !string.Equals(
+                    name, Constants.ClientNames.Integration, StringComparison.OrdinalIgnoreCase))
+                .Where(name => !string.Equals(
+                    name, Constants.ClientNames.BehavioralTracking, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
                 .Select(name =>
                 {

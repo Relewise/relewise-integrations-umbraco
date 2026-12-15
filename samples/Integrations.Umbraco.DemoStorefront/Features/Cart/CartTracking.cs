@@ -1,5 +1,6 @@
 using Relewise.Client;
 using Relewise.Client.DataTypes;
+using Relewise.Client.Extensions;
 using Relewise.Client.Requests;
 using Relewise.Integrations.Umbraco.DemoStorefront.Integration;
 using Relewise.Integrations.Umbraco.DemoStorefront.Site;
@@ -26,7 +27,8 @@ internal static class CartTracking
 
     private static ITracker RequiredTracker(HttpContext http)
     {
-        return http.RequestServices.GetRequiredKeyedService<ITracker>(DemoConstants.BehavioralTracker);
+        return http.RequestServices.GetRequiredService<IRelewiseClientFactory>()
+            .GetClient<ITracker>(DemoConstants.BehavioralTracker);
     }
 
     private static LineItem[] Items(PricedCartLine[] lines, HttpContext http)

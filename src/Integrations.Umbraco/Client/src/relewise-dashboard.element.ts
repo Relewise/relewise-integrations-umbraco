@@ -424,11 +424,16 @@ export class RelewiseDashboardElement extends UmbLitElement {
             <p>Used when application code requests a Relewise client by its registered name. Each connection inherits default settings unless overridden.</p>
             ${namedConnections.length
                 ? this.renderConnectionTable(namedConnections, 'Named connections')
-                : html`<p>No named connections are configured.</p>`}
+                : html`<p>No additional named connections are configured.</p>`}
             <details><summary>Connections used by the Umbraco integration</summary>
                 <p>The integration tracker sends exports and publication updates.
                     The behavioral tracker sends page views, basket changes and purchases.
-                    By default, exports have a 120-second timeout and behavioral events have a 2-second timeout.</p>
+                    Each named client inherits the default connection independently.</p>
+                ${configuration.integrationClients.some(client => client.name === 'Behavioral tracker')
+                    ? html`<p>Configure <code>Relewise_UmbracoClientName</code> for exports and
+                        <code>Relewise_UmbracoBehavioralTracking</code> for behavioral events.</p>`
+                    : html`<p role="alert">Behavioral tracking is unavailable. Configure a default SDK connection
+                        or the named client <code>Relewise_UmbracoBehavioralTracking</code>.</p>`}
                 ${this.renderConnectionTable(configuration.integrationClients.map(client => ({
                     ...client,
                     name: client.name === 'Tracker' ? 'Integration tracker' : client.name,

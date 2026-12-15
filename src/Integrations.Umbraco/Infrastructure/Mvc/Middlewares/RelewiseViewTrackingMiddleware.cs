@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
+using Relewise.Client.Extensions;
 using Relewise.Client.Requests;
 using Relewise.Integrations.Umbraco.Mapping;
 using Umbraco.Cms.Core;
@@ -164,7 +165,8 @@ internal class RelewiseViewTrackingMiddleware
     {
         try
         {
-            return context.RequestServices.GetRequiredKeyedService<ITracker>(Constants.ClientNames.BehavioralTracking);
+            return context.RequestServices.GetRequiredService<IRelewiseClientFactory>()
+                .GetClient<ITracker>(Constants.ClientNames.BehavioralTracking);
         }
         catch (Exception ex)
         {

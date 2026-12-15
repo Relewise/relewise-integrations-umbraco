@@ -29,18 +29,40 @@ Named connections inherit default settings unless overridden.
 Expand **Connections used by the Umbraco integration** to check the effective settings
 used for exports, tracking and search. Credentials are omitted.
 
-| Tracker | Operations | Default request timeout |
-| --- | --- | --- |
-| Integration tracker | Exports, publication changes and reconciliation writes | 120 seconds |
-| Behavioral tracker | Page views, Commerce basket changes and purchases | 2 seconds |
+### Tracker settings
 
-The behavioral tracker uses the integration tracker's resolved dataset, API key and server.
-This includes overrides on the reserved `Relewise_UmbracoClientName` SDK registration.
-The application's default tracker and other named SDK clients keep their own timeouts.
-A custom tracker implementation returned by the SDK factory retains its own delivery policy.
-For custom storefront events, resolve the same keyed service as the
-[DemoStorefront cart](../samples/Integrations.Umbraco.DemoStorefront/Features/Cart/CartTracking.cs)
-with `services.GetRequiredKeyedService<ITracker>("Relewise_UmbracoBehavioralTracking")`.
+| SDK client name | Operations | Default request timeout |
+| --- | --- | --- |
+| `Relewise_UmbracoClientName` | Exports, publication changes and reconciliation writes | 120 seconds |
+| `Relewise_UmbracoBehavioralTracking` | Page views, Commerce basket changes and purchases | 2 seconds |
+
+Both clients inherit the application's SDK defaults independently. A dataset, API key or
+server override on one named client does not affect the other. If there is no default
+connection, configure both names to use both features.
+
+To change just the timeouts, merge the following into your existing SDK settings.
+Call `builder.Services.AddRelewise(options => options.ReadFromConfiguration(builder.Configuration))`
+before the Umbraco builder's `AddRelewise` call. The SDK rejects duplicate names when reading
+configuration after those clients have already been registered.
+
+```json
+{
+  "Relewise": {
+    "Named": {
+      "Relewise_UmbracoClientName": { "Tracker": { "Timeout": "00:00:45" } },
+      "Relewise_UmbracoBehavioralTracking": { "Tracker": { "Timeout": "00:00:04" } }
+    }
+  }
+}
+```
+
+In C#, `options.Named.Add("Relewise_UmbracoBehavioralTracking", client =>
+client.Tracker.Timeout = TimeSpan.FromSeconds(4))` sets the same behavioral timeout.
+Umbraco supplies defaults only when the named tracker's timeout is unset.
+
+For custom storefront events, inject `IRelewiseClientFactory` and call
+`factory.GetClient<ITracker>("Relewise_UmbracoBehavioralTracking")` as in the
+[DemoStorefront cart](../samples/Integrations.Umbraco.DemoStorefront/Features/Cart/CartTracking.cs).
 `IExportContentService.GetTrackerOrNull()` returns the integration tracker for export work.
 
 Connection names do not select Umbraco's default published-content search provider.

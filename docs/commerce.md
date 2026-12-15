@@ -118,9 +118,12 @@ Once Commerce dispatches a committed basket or finalized order, the integration 
 even if the originating request or Commerce notification token has been cancelled. A disconnect
 cannot undo the committed change.
 
-Basket changes and purchases use the same behavioral tracker as page views. Its two-second
-timeout applies to each outgoing Relewise request. Slow shopper, order or currency lookups
-can still delay checkout. Catalog exports use a separate tracker with a two-minute timeout.
+Basket changes, purchases and page views use the named SDK client
+`Relewise_UmbracoBehavioralTracking`. Its default two-second timeout applies to each outgoing
+Relewise request. Slow shopper, order or currency lookups can still delay checkout.
+Catalog exports use `Relewise_UmbracoClientName` with a two-minute default. Both inherit
+the SDK defaults independently. If you override the catalog dataset, explicitly configure
+the behavioral client to match when both should target the same dataset.
 
 Failures are logged with the event type and internal order ID.
 The integration does not automatically retry a timed-out purchase because it may already

@@ -4,8 +4,6 @@
 using System;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Relewise.Client;
-using Relewise.Client.Extensions;
 using Relewise.Client.Extensions.DependencyInjection;
 using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
@@ -50,30 +48,12 @@ public static class UmbracoBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
 
-        builder.Services.AddRelewise(x => x.Named.Add(
-            Constants.ClientNames.Integration,
-            clientOptions =>
-            {
-                clientOptions.Tracker.Timeout = TimeSpan.FromMinutes(2);
-            }));
-
-        // Resolve after all SDK registrations so named integration overrides apply in either registration order.
-        builder.Services.TryAddKeyedSingleton<ITracker>(Constants.ClientNames.BehavioralTracking, (services, _) =>
+        builder.Services.AddRelewise(options =>
         {
-            var clients = services.GetRequiredService<IRelewiseClientFactory>();
-            var integration = clients.GetClient<ITracker>(Constants.ClientNames.Integration);
-
-            // A custom tracker owns its delivery policy and may have no corresponding SDK options.
-            if (integration.GetType() != typeof(Tracker))
-                return integration;
-
-            RelewiseClientOptions options = clients.GetOptions<ITracker>(Constants.ClientNames.Integration);
-            return new Tracker(options.DatasetId, options.ApiKey, integration.ServerUrl, TimeSpan.FromSeconds(2))
-            {
-                OverriddenHttpClient = integration.OverriddenHttpClient,
-                UseFastBinarySerializer = integration.UseFastBinarySerializer,
-                OutputTraceEnabled = integration.OutputTraceEnabled
-            };
+            options.Named.Add(Constants.ClientNames.Integration,
+                client => client.Tracker.Timeout ??= TimeSpan.FromMinutes(2));
+            options.Named.Add(Constants.ClientNames.BehavioralTracking,
+                client => client.Tracker.Timeout ??= TimeSpan.FromSeconds(2));
         });
 
         builder.Services.AddSingleton(new RelewiseUmbracoConfiguration.Configure(configure));
