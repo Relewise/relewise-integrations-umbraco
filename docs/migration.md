@@ -19,17 +19,13 @@ integration.
 
 ### Existing mapping and tracking
 
-Page views now use a two-second SDK timeout instead of a five-second middleware timer.
-They still honor request cancellation. Sites using SDK defaults need no configuration changes.
+Page view tracking now uses a two-second SDK request timeout by default in place of the five-second middleware timeout.
+Sites using SDK defaults need no configuration changes.
 
-**If you override `Relewise_UmbracoClientName`**, page views no longer inherit those overrides.
-Configure `Relewise_UmbracoBehavioralTracking` separately to keep the same dataset, credentials
-and endpoint, or move shared settings to the SDK defaults. Without defaults or a configured
-behavioral client, exports can still run but views, baskets and purchases cannot be delivered.
-Custom client factories must resolve the new tracker name. See [tracker settings](validation-and-troubleshooting.md#tracker-settings).
-
-The dashboard appends the configured behavioral tracker to the three existing integration clients.
-Consumers should select clients by name instead of assuming a fixed count.
+If you override `Relewise_UmbracoClientName`, page views no longer inherit those settings.
+To keep using the same connection, [configure `Relewise_UmbracoBehavioralTracking`](validation-and-troubleshooting.md#tracker-settings)
+with the same settings or move them to the SDK defaults. Custom client factories must
+resolve the new name.
 
 Existing `AddContentType(...)`, `TrackContentViews()` and `IContentTypeMapping`
 implementations remain functional. Numeric node IDs and existing `AutoMap()` output

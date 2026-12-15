@@ -495,16 +495,6 @@ HTTP request's service scope. Return the same identifiers and consent-aware User
 of your site. The default locator returns an anonymous User; the integration does
 not create visitor cookies. Results and facets share the same request and resolved User.
 
-Automatic views use the behavioral tracker with a two-second request timeout.
-The middleware passes the HTTP request cancellation token to the tracker, so a client
-disconnect can cancel a view. Exports and reconciliation writes use the integration
-tracker with a two-minute timeout. These are defaults. The two
-[named SDK clients](validation-and-troubleshooting.md#tracker-settings) inherit the
-application defaults independently. Overriding one does not change the other.
-
-Search uses the integration's Searcher and reconciliation reads use its Data accessor.
-Review the effective values in the dashboard's **Connection details** section.
-
 Call `u.TrackEntityViews()` in the Umbraco middleware setup. The mapped entity type
 determines the event; a Variant view includes both Product and Variant IDs.
 `TrackContentViews()` remains an alias for compatibility. Export, references,

@@ -126,12 +126,6 @@ control and supported operations.
 
 ## Automatic view tracking
 
-Views, Commerce basket changes and purchases use the named SDK tracker
-`Relewise_UmbracoBehavioralTracking` (two seconds by default). Exports use
-`Relewise_UmbracoClientName` (two minutes by default). Each inherits the SDK defaults
-independently. If you override the export dataset, check where behavioral events go
-under **Connection details** in the dashboard. See [tracker settings](docs/validation-and-troubleshooting.md#tracker-settings).
-
 Enable view tracking in your existing Umbraco middleware setup:
 
 ```csharp
