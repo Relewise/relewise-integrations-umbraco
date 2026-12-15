@@ -47,11 +47,11 @@ public class CommerceTrackingTests
         Assert.True(Assert.Single(saved.Properties).Value.IsServerSideOnly);
         Assert.Equal(0, _http.HttpContext.Response.Headers.SetCookie.Count);
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
-        await tracking.SendCartAsync(_orderId, previous: null, CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, previous: null);
 
         _http.HttpContext = null;
         Assert.Empty(await tracking.IdentityChangesAsync(saved));
-        await tracking.FinalizedAsync(saved, CancellationToken.None);
+        await tracking.FinalizedAsync(saved);
 
         Assert.Collection(
             _events,
@@ -87,8 +87,8 @@ public class CommerceTrackingTests
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
 
         _http.HttpContext = null;
-        await tracking.SendCartAsync(_orderId, previous: null, CancellationToken.None);
-        await tracking.FinalizedAsync(signedIn, CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, previous: null);
+        await tracking.FinalizedAsync(signedIn);
 
         if (anonymous)
         {
@@ -125,14 +125,14 @@ public class CommerceTrackingTests
         var ids = new OrderLineIdResolverStub();
 
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(added);
-        await tracking.SendCartAsync(_orderId, previous: null, CancellationToken.None);
-        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(added, ids), CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, previous: null);
+        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(added, ids));
 
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(changed);
-        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(added, ids), CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(added, ids));
 
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(empty);
-        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(changed, ids), CancellationToken.None);
+        await tracking.SendCartAsync(_orderId, BasketSnapshot.Read(changed, ids));
 
         Cart[] carts = _events.Cast<Cart>().ToArray();
         Assert.Equal(3, carts.Length);
@@ -157,8 +157,8 @@ public class CommerceTrackingTests
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
         CommerceTracking tracking = Tracking();
 
-        await tracking.FinalizedAsync(saved, CancellationToken.None);
-        await tracking.FinalizedAsync(saved, CancellationToken.None);
+        await tracking.FinalizedAsync(saved);
+        await tracking.FinalizedAsync(saved);
 
         var order = Assert.IsType<RelewiseOrder>(Assert.Single(_events));
         Assert.Equal("acceptance-order", order.OrderNumber);

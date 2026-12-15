@@ -15,6 +15,6 @@ internal sealed class OrderFinalizedHandler(CommerceTrackingScope scope)
         return scope.RunAsync(
             nameof(OrderFinalizedNotification),
             notification.Order.Id,
-            tracking => tracking.FinalizedAsync(notification.Order, CancellationToken.None));
+            tracking => tracking.FinalizedAsync(notification.Order));
     }
 }

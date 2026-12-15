@@ -69,7 +69,7 @@ internal sealed class CommerceTracking(
         });
     }
 
-    public Task FinalizedAsync(OrderReadOnly order, CancellationToken token)
+    public Task FinalizedAsync(OrderReadOnly order)
     {
         return SafelyAsync(OrderEvent, order.Id, async () =>
         {
@@ -88,7 +88,7 @@ internal sealed class CommerceTracking(
 
             BasketSnapshot basket = BasketSnapshot.Read(saved, lineIds);
             Money subtotal = await SubtotalAsync(basket);
-            await SendAsync(new RelewiseOrder(user, subtotal, saved.OrderNumber, basket.Items()), token);
+            await SendAsync(new RelewiseOrder(user, subtotal, saved.OrderNumber, basket.Items()));
         });
     }
 
@@ -116,7 +116,7 @@ internal sealed class CommerceTracking(
         }
     }
 
-    public Task SendCartAsync(Guid orderId, BasketSnapshot? previous, CancellationToken token)
+    public Task SendCartAsync(Guid orderId, BasketSnapshot? previous)
     {
         return SafelyAsync(CartEvent, orderId, async () =>
         {
@@ -131,7 +131,7 @@ internal sealed class CommerceTracking(
             if (basket.ChangedFrom(previous))
             {
                 Money subtotal = await SubtotalAsync(basket);
-                await SendAsync(new Cart(user, subtotal, basket.Items()), token);
+                await SendAsync(new Cart(user, subtotal, basket.Items()));
             }
         });
     }
@@ -144,10 +144,10 @@ internal sealed class CommerceTracking(
         return new Money(currency.Code, basket.Subtotal);
     }
 
-    private Task SendAsync(Trackable request, CancellationToken token)
+    private Task SendAsync(Trackable request)
     {
         ITracker? tracker = export.GetTrackerOrNull();
-        return tracker?.TrackAsync([request], token) ?? Task.CompletedTask;
+        return tracker?.TrackAsync([request], CancellationToken.None) ?? Task.CompletedTask;
     }
 
     private async Task SafelyAsync(string eventType, Guid orderId, Func<Task> action)
