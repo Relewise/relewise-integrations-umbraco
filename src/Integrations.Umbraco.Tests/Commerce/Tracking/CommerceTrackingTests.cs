@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Relewise.Client;
@@ -8,6 +9,7 @@ using Relewise.Integrations.Umbraco.Commerce;
 using Relewise.Integrations.Umbraco.Commerce.Tracking;
 using Relewise.Integrations.Umbraco.Services;
 using Umbraco.Commerce.Common;
+using Umbraco.Commerce.Core.Events.Notification;
 using Umbraco.Commerce.Core.Models;
 using Umbraco.Commerce.Core.Services;
 using RelewiseOrder = Relewise.Client.DataTypes.Order;
@@ -169,43 +171,36 @@ public class CommerceTrackingTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task BasketDeliveryHonorsRequestAndNotificationCancellation(bool cancelRequest)
+    public async Task PostCommitHandlersAttemptDeliveryAfterCancellation(bool shareRequestToken)
     {
-        using var request = new CancellationTokenSource();
-        using var notification = new CancellationTokenSource();
-        _http.HttpContext = new DefaultHttpContext { RequestAborted = request.Token };
-        _orders.Setup(service => service.GetOrderAsync(_orderId))
-            .ReturnsAsync(Basket(quantity: 1m, lineTotal: 42m, subtotal: 39m));
-
-        Action cancel = (cancelRequest ? request : notification).Cancel;
-        var cancelled = false;
-        CommerceTracking tracking = Tracking(token =>
-        {
-            cancel();
-            cancelled = token.IsCancellationRequested;
-            token.ThrowIfCancellationRequested();
-        });
-
-        await tracking.SendCartAsync(_orderId, previous: null, notification.Token);
-
-        Assert.True(cancelled);
-        Assert.Empty(_events);
-    }
-
-    [Fact]
-    public async Task PurchaseUsesNotificationTokenEvenWhenRequestIsAborted()
-    {
-        using var notification = new CancellationTokenSource();
-        _http.HttpContext = new DefaultHttpContext { RequestAborted = new CancellationToken(canceled: true) };
+        var cancelled = new CancellationToken(canceled: true);
         OrderReadOnly saved = Basket(quantity: 1m, lineTotal: 42m, subtotal: 39m);
         _orders.Setup(service => service.GetOrderAsync(_orderId)).ReturnsAsync(saved);
 
-        CancellationToken received = default;
-        CommerceTracking tracking = Tracking(token => received = token);
-        await tracking.FinalizedAsync(saved, notification.Token);
+        var tokens = new List<CancellationToken>();
+        await using ServiceProvider services = new ServiceCollection()
+            .AddSingleton(Tracking(tokens.Add))
+            .BuildServiceProvider();
+        _http.HttpContext = new DefaultHttpContext
+        {
+            RequestServices = services,
+            RequestAborted = shareRequestToken ? cancelled : CancellationToken.None
+        };
+        var scope = new CommerceTrackingScope(
+            _http,
+            services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<CommerceTrackingScope>.Instance);
 
-        Assert.Equal(notification.Token, received);
-        Assert.IsType<RelewiseOrder>(Assert.Single(_events));
+        var basket = new BasketCommittedHandler(scope);
+        var purchase = new OrderFinalizedHandler(scope);
+        await basket.HandleAsync(new BasketCommittedNotification(_orderId, previous: null), cancelled);
+        await purchase.HandleAsync(new OrderFinalizedNotification(saved), cancelled);
+
+        Assert.Collection(
+            _events,
+            item => Assert.IsType<Cart>(item),
+            item => Assert.IsType<RelewiseOrder>(item));
+        Assert.All(tokens, token => Assert.Equal(CancellationToken.None, token));
     }
 
     private CommerceTracking Tracking(Action<CancellationToken>? onSend = null)

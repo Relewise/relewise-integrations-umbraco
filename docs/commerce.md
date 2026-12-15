@@ -114,10 +114,12 @@ handlers that send the same events to Relewise to avoid duplicates.
   Monetary amounts exclude tax. Finalization sends no additional cart.
 
 Rollbacks, address-only edits and identity-only saves send no cart. Delivery is best effort.
-Delivery uses the configured Relewise tracker timeout. Both events honor the Commerce notification
-cancellation token. Basket delivery also honors HTTP request cancellation. Closing the browser
-does not independently cancel purchase delivery. The tracker timeout covers the outgoing request,
-so slow shopper, order or currency lookups can still delay checkout.
+Once Commerce dispatches a committed basket or finalized order, the integration attempts delivery
+even if the originating request or Commerce notification token has been cancelled. A disconnect
+cannot undo the committed change.
+
+The configured Relewise tracker timeout applies to the outgoing request. Slow shopper, order or
+currency lookups can still delay checkout.
 
 Failures are logged with the event type and internal order ID.
 The integration does not automatically retry a timed-out purchase because it may already

@@ -73,8 +73,6 @@ internal sealed class CommerceTracking(
     {
         return SafelyAsync(OrderEvent, order.Id, async () =>
         {
-            token.ThrowIfCancellationRequested();
-
             if (!_purchases.Add(order.Id))
             {
                 return;
@@ -122,13 +120,6 @@ internal sealed class CommerceTracking(
     {
         return SafelyAsync(CartEvent, orderId, async () =>
         {
-            CancellationToken request = http.HttpContext?.RequestAborted ?? CancellationToken.None;
-            using CancellationTokenSource? linked = request.CanBeCanceled
-                ? CancellationTokenSource.CreateLinkedTokenSource(token, request)
-                : null;
-            CancellationToken delivery = linked?.Token ?? token;
-            delivery.ThrowIfCancellationRequested();
-
             OrderReadOnly? saved = await orders.GetOrderAsync(orderId);
             if (saved == null || saved.IsFinalizing || saved.IsProcessing || saved.IsFinalized ||
                 OrderUser(saved) is not { } user)
@@ -140,7 +131,7 @@ internal sealed class CommerceTracking(
             if (basket.ChangedFrom(previous))
             {
                 Money subtotal = await SubtotalAsync(basket);
-                await SendAsync(new Cart(user, subtotal, basket.Items()), delivery);
+                await SendAsync(new Cart(user, subtotal, basket.Items()), token);
             }
         });
     }
