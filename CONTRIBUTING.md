@@ -82,8 +82,11 @@ assets and documentation. A conflicting version stops the whole selection before
 correct the version in a PR or remove an unaffected profile from the release selection.
 
 Publishing multiple packages is not atomic. Before pushing, the workflow stages every package and
-the manifest in a draft GitHub release. If a push fails or NuGet indexing takes longer than the
-bounded verification period, keep those assets and rerun the same tag and exact profile selection.
+the manifest in a draft GitHub release. The workflow pushes packages one at a time, then checks
+pending packages every 30 seconds for up to 20 minutes. If a push reports an error, the workflow
+checks that package before continuing in case NuGet accepted the upload but the response was lost.
+
+If verification times out, keep the staged assets and rerun the same tag and exact profile selection.
 The retry uses the original commit and checksum-verified package bytes, even if `main` has advanced;
 it skips verified existing packages and publishes only missing ones. Do not bump versions merely
 to retry a transport failure. The GitHub release remains a draft until every package is available.

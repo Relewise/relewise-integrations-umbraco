@@ -20,6 +20,8 @@ SUPPORTED_MAJORS = ("17", "18", "19")
 OUTPUT = Path(os.environ.get("RELEASE_OUTPUT", "artifacts/release"))
 MANIFEST = "release-manifest.json"
 NUGET = "https://api.nuget.org/v3-flatcontainer"
+NUGET_INDEX_TIMEOUT_SECONDS = 20 * 60
+NUGET_POLL_SECONDS = 30
 
 
 def run(*args):
@@ -348,14 +350,31 @@ def stage(plan, manifest):
     return {"draft": True}
 
 
+def wait_for_nuget(packages, commit):
+    deadline = time.monotonic() + NUGET_INDEX_TIMEOUT_SECONDS
+    pending = packages
+    while pending:
+        pending = [(item, content) for item, content in pending if nuget_status(content, item, commit) == "new"]
+        if not pending:
+            return
+
+        names = ", ".join(item["file"] for item, _ in pending)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError(f"Still waiting for NuGet indexing of {names}. Retry this release tag.")
+        print(f"Waiting for NuGet indexing of {names}", flush=True)
+        time.sleep(min(NUGET_POLL_SECONDS, remaining))
+
+
 def publish(plan):
     manifest = check(plan)
     release = stage(plan, manifest)
+    # Submit the remaining packages while the short-lived publishing key is valid.
+    uploaded = []
     for item in manifest["packages"]:
         content = (OUTPUT / item["file"]).read_bytes()
         if nuget_status(content, item, plan["commit"]) != "new":
             continue
-        failure = None
         try:
             run(
                 "dotnet",
@@ -367,15 +386,13 @@ def publish(plan):
                 "--api-key",
                 os.environ["NUGET_TOKEN"],
             )
-        except RuntimeError as error:
-            # An upload can succeed while its response is lost, or race another authorized upload.
-            failure = error
-        for attempt in range(20):
-            if nuget_status(content, item, plan["commit"]) != "new":
-                break
-            if attempt == 19:
-                raise RuntimeError(f"{item['file']} is not available on NuGet; retry this release tag.") from failure
-            time.sleep(15)
+        except RuntimeError:
+            # A lost response can hide a successful upload. Verify it before pushing anything else.
+            wait_for_nuget([(item, content)], plan["commit"])
+        else:
+            uploaded.append((item, content))
+
+    wait_for_nuget(uploaded, plan["commit"])
     if release["draft"]:
         versions = plan["versions"]
         preview = any("-" in version for version in versions.values())
