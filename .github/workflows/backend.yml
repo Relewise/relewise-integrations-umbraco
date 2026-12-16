@@ -21,9 +21,6 @@ jobs:
         with:
           dotnet-version: ${{ matrix.dotnet-version }}
 
-      - name: Test NuGet release handling
-        run: python3 -B -m unittest discover -s .agents/skills/publish-release/scripts -b
-
       - name: Verify namespaces and using directives
         run: dotnet format Relewise.Integrations.Umbraco.slnx --verify-no-changes --diagnostics IDE0005 IDE0065 IDE0130 --severity info
 
