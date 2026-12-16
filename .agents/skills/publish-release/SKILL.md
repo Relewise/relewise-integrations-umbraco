@@ -59,6 +59,16 @@ Release notes must identify the selected profiles and explain changes since
 their respective baselines; do not use GitHub's previous-release comparison as the sole source for selective release notes.
 Stable v19 publication requires stable CMS dependencies; do not silently turn an RC into a stable release.
 
+Before dispatching a validation, publication or retry, run the release regression tests locally from the
+repository root using Python 3.11 or later. Use `python3` if that is the Python executable on your system.
+
+```sh
+python -B -m unittest discover -s .agents/skills/publish-release/scripts -b
+```
+
+Confirm that the tests ran and passed. If discovery finds no tests or any test fails, resolve the issue
+and rerun the suite before dispatching the workflow.
+
 Dispatch the workflow from `main`. Use `publish=false` to validate without publishing, for example after workflow changes
 or before the first release. This builds, tests, packs and checks for NuGet conflicts without creating a release or
 publishing packages. Publication runs the same checks before pushing, so a separate validation run is optional. Dispatch through
