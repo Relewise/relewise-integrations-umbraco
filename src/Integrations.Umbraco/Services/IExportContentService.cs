@@ -78,7 +78,7 @@ public interface IExportContentService
     }
 
     /// <summary>
-    /// Returns the Tracker used by the integration, or null when no Tracker is configured.
+    /// Returns the Tracker used for exports, or null when no Tracker is configured.
     /// </summary>
     ITracker? GetTrackerOrNull();
 }

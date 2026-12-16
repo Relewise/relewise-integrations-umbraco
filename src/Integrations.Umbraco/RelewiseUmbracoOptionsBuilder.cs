@@ -49,7 +49,7 @@ public class RelewiseUmbracoOptionsBuilder
     }
 
     /// <summary>
-    /// Register the single Product Document Type.
+    /// Map a distinct Document Type to Relewise Product.
     /// </summary>
     public RelewiseUmbracoOptionsBuilder MapProduct(
         string documentTypeAlias,
@@ -118,7 +118,7 @@ public class RelewiseUmbracoOptionsBuilder
 
         foreach (MappingDefinition existing in EntityMappings.Values)
         {
-            if (existing.EntityType == mapping.EntityType)
+            if (existing.EntityType == mapping.EntityType && mapping.EntityType != typeof(Product))
             {
                 throw new InvalidOperationException(
                     $"{mapping.EntityType.Name} mapping '{existing.DocumentTypeAlias}" +

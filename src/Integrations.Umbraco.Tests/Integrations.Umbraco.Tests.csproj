@@ -23,6 +23,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="../Integrations.Umbraco.Search/Integrations.Umbraco.Search.csproj" />
+		<ProjectReference Include="../Integrations.Umbraco.Commerce/Integrations.Umbraco.Commerce.csproj" />
 		<ProjectReference Include="..\Integrations.Umbraco\Integrations.Umbraco.csproj" />
 	</ItemGroup>
 

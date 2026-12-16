@@ -12,7 +12,7 @@ From the repository root, run the solution's backend tests:
 dotnet test Relewise.Integrations.Umbraco.slnx
 ```
 
-The default build targets Umbraco 19, including Search and DemoStorefront. Core and Search each share
+The default build targets Umbraco 19, including DemoStorefront. Core, Search and Commerce each use
 one source project with separate build profiles for each supported CMS major:
 
 ```sh
@@ -21,13 +21,13 @@ dotnet test src/Integrations.Umbraco.Tests/Integrations.Umbraco.Tests.csproj -c 
 ```
 
 These profiles compile against the matching CMS APIs and isolate their outputs. Use the same
-`UmbracoMajorVersion` property when packing the Core and Search projects.
-DemoStorefront requires the default v19 profile.
+`UmbracoMajorVersion` property when packing Core, Search and Commerce. DemoStorefront requires the default v19 profile.
 
 ## Releases
 
-Core (`Relewise.Integrations.Umbraco`) and Search (`Relewise.Integrations.Umbraco.Search`) share
-one package version per Umbraco build profile, declared by `RelewisePackageVersion` in
+Core (`Relewise.Integrations.Umbraco`), Search (`Relewise.Integrations.Umbraco.Search`) and
+Commerce (`Relewise.Integrations.Umbraco.Commerce`) ship for all supported profiles. Each profile
+shares one package version, declared by `RelewisePackageVersion` in
 [`Directory.Build.props`](Directory.Build.props). The major identifies the supported CMS major;
 minor increments add compatible features and patch increments contain compatible fixes.
 Different profiles have independent minor/patch numbers. Maintain the versions in the implementation
@@ -44,7 +44,7 @@ For a publication request, the skill handles the complete process:
 
 1. Compare each candidate profile with its own last published source, recommend the affected
    majors and patch/minor versions, and explain the release selection. The most recent GitHub
-   release may cover a different profile. A v17-only release publishes only its Core/Search pair.
+   release may cover a different profile. A v17-only release publishes all three v17 packages.
 2. Check the versions declared on `main`. Reuse correct, available bumps already merged with the
    implementation. If a bump is missing or incorrect, deliver a version-update PR. If required
    implementation/version changes are unmerged, stop before publication; open PRs are not release
@@ -102,7 +102,7 @@ checks in place; they run during validation and publication.
 Compile against the minimum supported CMS dependencies and run installed-package smoke tests
 against the latest release in each supported major.
 
-The [package test project](src/Integrations.Umbraco.Tests) groups Core and Search tests by mapping,
+The [package test project](src/Integrations.Umbraco.Tests) groups Core, Search and Commerce tests by mapping,
 indexing, search, dashboard, tracking and compatibility, independently of the sample.
 The [DemoStorefront test project](src/Integrations.Umbraco.DemoStorefront.Tests) covers sample mapping,
 shopping/search rules and Razor encoding. Run it separately with:

@@ -38,6 +38,14 @@ The integration package provides entity mapping, publication exports, view track
 dashboard. The Search package uses the same mappings and replaces notification-based
 exports when `ConfigureSearch()` is called. Installing it alone does not change indexing.
 
+If your store uses Umbraco Commerce, the optional [Commerce package](docs/commerce.md)
+can read product prices and variants directly from Commerce and track basket changes
+and purchases through Commerce notifications. Enable either feature independently.
+
+```sh
+dotnet add package Relewise.Integrations.Umbraco.Commerce
+```
+
 If you are starting a new site, create it using the
 [Umbraco templates](https://docs.umbraco.com/umbraco-cms/get-started/installation#install-the-template).
 
@@ -192,6 +200,7 @@ or go directly to:
 - [Entity mapping](docs/entity-mapping.md): fields, IDs, Products, Variants, Brands, Categories and converters.
 - [Block List, Block Grid and nested blocks](docs/block-editors.md): text extraction, visibility and cultures.
 - [Umbraco search](docs/search.md): providers, queries, filtering, facets and access control.
+- [Umbraco Commerce](docs/commerce.md): catalog mapping, basket and purchase tracking, and checkout identity.
 - [Validation and troubleshooting](docs/validation-and-troubleshooting.md): checking exports and diagnosing missing or stale data.
 - [Legacy Content mapping](docs/custom-content-mapping.md): existing `IContentTypeMapping` and converter implementations.
 
@@ -199,8 +208,8 @@ or go directly to:
 
 Choose the integration major matching your Umbraco major: **17.x**, **18.x** or **19.x**.
 Versions 17 and 18 use .NET 10; version 19 uses .NET 11. They share the mapping,
-export, tracking and dashboard capabilities described here. If you use the optional
-Search package, install the same version as Core.
+export, tracking and dashboard capabilities described here. For the optional Search and Commerce
+packages, install the same version as Core.
 DemoStorefront uses Umbraco 19.
 Review [the migration guide](docs/migration.md) before upgrading an existing site.
 

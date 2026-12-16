@@ -74,18 +74,17 @@ internal class RelewiseViewTrackingMiddleware
             return;
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        CancellationToken token = context.RequestAborted;
 
         try
         {
             await (view switch
             {
-                ContentView value => tracker.TrackAsync(value, timeout.Token),
-                ProductView value => tracker.TrackAsync(value, timeout.Token),
-                BrandView value => tracker.TrackAsync(value, timeout.Token),
-                ProductCategoryView value => tracker.TrackAsync(value, timeout.Token),
-                ContentCategoryView value => tracker.TrackAsync(value, timeout.Token),
+                ContentView value => tracker.TrackAsync(value, token),
+                ProductView value => tracker.TrackAsync(value, token),
+                BrandView value => tracker.TrackAsync(value, token),
+                ProductCategoryView value => tracker.TrackAsync(value, token),
+                ContentCategoryView value => tracker.TrackAsync(value, token),
                 _ => throw new InvalidOperationException("Unknown entity view type.")
             });
         }
@@ -167,7 +166,7 @@ internal class RelewiseViewTrackingMiddleware
         try
         {
             return context.RequestServices.GetRequiredService<IRelewiseClientFactory>()
-                .GetClient<ITracker>(Constants.ClientNames.Integration);
+                .GetClient<ITracker>(Constants.ClientNames.BehavioralTracking);
         }
         catch (Exception ex)
         {

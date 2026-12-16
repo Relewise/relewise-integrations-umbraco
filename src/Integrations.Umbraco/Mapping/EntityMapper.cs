@@ -27,7 +27,8 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
         long version,
         bool parentAdministrativeActions = true,
         ContentUpdate.UpdateKind? contentUpdateKind = null,
-        string[]? publishedCultures = null)
+        string[]? publishedCultures = null,
+        MappingDefinition? parentDefinition = null)
     {
         string[] cultures = publishedCultures ?? Cultures(source, operation);
         string id = configuration.GetContentId(source);
@@ -112,57 +113,7 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
                 await mapping.ApplyAsync(entity, source, cultures, operation);
             }
 
-            var converter =
-                new RelewisePropertyConverter(operation.Services.GetServices<IRelewisePropertyValueConverter>());
-
-            foreach (DataMapping mapping in definition.DataMappings)
-            {
-                if (mapping.PreparedConversion != null)
-                {
-                    data.Add(mapping.Options.DataKey,
-                        await mapping.PreparedConversion(source, cultures, operation));
-                    continue;
-                }
-
-                IPublishedProperty property = RequiredProperty(source, mapping.SourcePropertyAlias);
-                IAsyncRelewisePropertyValueConverter? selected = mapping.Options.ConverterType == null
-                    ? null
-                    : (IAsyncRelewisePropertyValueConverter)operation.Resolve(mapping.Options.ConverterType);
-                PropertyConversion converted =
-                    await converter.ConvertPropertyAsync(source, source, property, cultures, operation, selected);
-
-                if (converted.Data.Count == 0)
-                {
-                    if (!converted.Handled && cultures.Any(culture => property.GetValue(culture) != null))
-                    {
-                        throw new InvalidOperationException(
-                            $"No converter supports '{property.Alias}' on '{source.Key}'. " +
-                            "Configure a field-specific converter.");
-                    }
-
-                    data.Add(mapping.Options.DataKey, null);
-                    continue;
-                }
-
-                foreach (KeyValuePair<string, DataValue?> field in converted.Data)
-                {
-                    string destination = field.Key == property.Alias ? mapping.Options.DataKey : field.Key;
-
-                    if (field.Key != property.Alias && mapping.Options.DataKey != property.Alias)
-                    {
-                        throw new InvalidOperationException(
-                            $"Converter for '{property.Alias}" +
-                            $"' emits multiple/custom keys; DataKey remapping requires " +
-                            "a value under the source alias.");
-                    }
-
-                    if (!data.TryAdd(destination, field.Value))
-                    {
-                        throw new InvalidOperationException(
-                            $"Data destination '{destination}' was written more than once.");
-                    }
-                }
-            }
+            await MapDataAsync(data, definition.DataMappings, source, cultures, operation);
         }
 
         if (entity is Product || entity is Category || entity is Content)
@@ -272,7 +223,8 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
                     operation,
                     version,
                     synchronize,
-                    publishedCultures: effective);
+                    publishedCultures: effective,
+                    parentDefinition: definition);
 
                 variant.Synchronize = synchronize && variant.Synchronize;
 
@@ -284,6 +236,28 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
 
                 result.Variants.Add(variant);
             }
+        }
+
+        if (definition.VariantSource != null)
+        {
+            IReadOnlyList<ProductVariant> variants =
+                await definition.VariantSource.ReadAsync(source, cultures, operation);
+            foreach (ProductVariant variant in variants)
+            {
+                if (result.Variants.Any(existing => existing.Id == variant.Id))
+                {
+                    throw new InvalidOperationException(
+                        $"Product '{id}' has multiple Variants with ID '{variant.Id}'.");
+                }
+
+                result.Variants.Add(new MappedEntity(
+                    source.Key, source.ContentType.Alias, variant.Id, variant, synchronize));
+            }
+        }
+
+        if ((definition.ApplyDefaults ?? parentDefinition?.ApplyDefaults) is { } applyDefaults)
+        {
+            await applyDefaults(result, definition, source, cultures, operation);
         }
 
         if (definition.Mapper != null)
@@ -304,6 +278,82 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
         data[RelewiseDataKeys.Version] = version;
 
         return result;
+    }
+
+    public static async Task MapDataAsync(
+        Dictionary<string, DataValue?> data,
+        IReadOnlyList<DataMapping> mappings,
+        IPublishedContent source,
+        string[] cultures,
+        MappingOperation operation,
+        Func<string, IPublishedElement>? elementForCulture = null,
+        bool localizedEditor = false)
+    {
+        IPublishedElement element = elementForCulture?.Invoke(cultures[0]) ?? source;
+        var converter =
+            new RelewisePropertyConverter(operation.Services.GetServices<IRelewisePropertyValueConverter>());
+
+        foreach (DataMapping mapping in mappings)
+        {
+            if (mapping.PreparedConversion != null)
+            {
+                data.Add(mapping.Options.DataKey,
+                    await mapping.PreparedConversion(source, cultures, operation));
+                continue;
+            }
+
+            IPublishedProperty property = RequiredProperty(element, mapping.SourcePropertyAlias);
+            IAsyncRelewisePropertyValueConverter? selected = mapping.Options.ConverterType == null
+                ? null
+                : (IAsyncRelewisePropertyValueConverter)operation.Resolve(mapping.Options.ConverterType);
+            Func<string, IPublishedElement>? localizedElement =
+                localizedEditor || property.PropertyType.VariesByCulture() ? elementForCulture : null;
+            PropertyConversion converted = await converter.ConvertPropertyAsync(
+                source, element, property, cultures, operation, selected, localizedElement);
+
+            if (converted.Data.Count == 0)
+            {
+                bool HasValue(string culture)
+                {
+                    if (localizedElement == null)
+                    {
+                        return property.GetValue(culture) != null;
+                    }
+
+                    IPublishedProperty field = RequiredProperty(localizedElement(culture), property.Alias);
+                    return field.GetValue(field.PropertyType.VariesByCulture() ? culture : null) != null;
+                }
+
+                if (!converted.Handled && cultures.Any(HasValue))
+                {
+                    throw new InvalidOperationException(
+                        $"No converter supports '{property.Alias}' on '{element.Key}'. " +
+                        "Configure a field-specific converter.");
+                }
+
+                data.Add(mapping.Options.DataKey, null);
+                continue;
+            }
+
+            foreach (KeyValuePair<string, DataValue?> field in converted.Data)
+            {
+                string destination = field.Key == property.Alias ? mapping.Options.DataKey : field.Key;
+
+                if (field.Key != property.Alias && mapping.Options.DataKey != property.Alias)
+                {
+                    throw new InvalidOperationException(
+                        $"Converter for '{property.Alias}" +
+                        $"' emits multiple/custom keys; DataKey remapping requires " +
+                        "a value under the source alias.");
+                }
+
+                if (!data.TryAdd(destination, field.Value))
+                {
+                    throw new InvalidOperationException(
+                        $"Data destination '{destination}' was written more than once.");
+                }
+            }
+        }
     }
 
     private static IPublishedContent[] PublishedChildren(Guid parent, MappingOperation operation)

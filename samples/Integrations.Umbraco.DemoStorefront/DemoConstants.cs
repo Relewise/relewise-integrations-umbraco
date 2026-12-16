@@ -2,6 +2,8 @@ namespace Relewise.Integrations.Umbraco.DemoStorefront;
 
 internal static class DemoConstants
 {
+    public const string BehavioralTracker = "Relewise_UmbracoBehavioralTracking";
+
     public static class ContentKeys
     {
         public static readonly Guid LocalizedArticle = new("a8ef30bf-16e9-4a49-9b19-a1c0c97148e9");

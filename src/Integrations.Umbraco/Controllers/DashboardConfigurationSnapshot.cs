@@ -79,6 +79,26 @@ internal static class DashboardConfigurationSnapshot
             configuration.Mappings.FirstOrDefault(parent => ReferenceEquals(parent.Variant, mapping));
         var relationships = new List<string>();
 
+        if ((parent ?? mapping).ApplyDefaults != null)
+        {
+            AddCommerceDefault(nameof(Product.DisplayName), "Localized product name");
+            AddCommerceDefault(nameof(Product.SalesPrice), mapping.UseLowestVariantPrice
+                ? "Use the lowest variant price per currency, falling back to the product price"
+                : "Prices by currency");
+        }
+
+        if (mapping.VariantSource is { } source)
+        {
+            relationships.Add(
+                $"Commerce Variants Editor '{source.Alias}' supplies Product Variants using each element key as ID.");
+            fields.AddRange(source.DataMappings.Select(data => new DashboardFieldMappingViewModel
+            {
+                SourcePropertyAlias = $"{source.Alias}.{data.SourcePropertyAlias}",
+                Destination = $"Variant.Data[\"{data.Options.DataKey}\"]",
+                Conversion = data.Options.ConverterType?.Name ?? "Automatic selection"
+            }));
+        }
+
         if (mapping.AdministrativeActions.Enabled && (mapping.EntityType == typeof(Content) ||
                                                       mapping.EntityType == typeof(Product) ||
                                                       typeof(Category).IsAssignableFrom(mapping.EntityType)))
@@ -132,5 +152,18 @@ internal static class DashboardConfigurationSnapshot
             Fields = fields,
             Relationships = relationships
         };
+
+        void AddCommerceDefault(string destination, string conversion)
+        {
+            if (mapping.Properties.Any(property => property.DestinationProperty == destination))
+                return;
+
+            fields.Add(new DashboardFieldMappingViewModel
+            {
+                SourcePropertyAlias = "Umbraco Commerce",
+                Destination = destination,
+                Conversion = conversion
+            });
+        }
     }
 }

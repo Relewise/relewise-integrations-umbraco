@@ -19,6 +19,14 @@ integration.
 
 ### Existing mapping and tracking
 
+Page view tracking now uses a two-second SDK request timeout by default in place of the five-second middleware timeout.
+Sites using SDK defaults need no configuration changes.
+
+If you override `Relewise_UmbracoClientName`, page views no longer inherit those settings.
+To keep using the same connection, [configure `Relewise_UmbracoBehavioralTracking`](validation-and-troubleshooting.md#tracker-settings)
+with the same settings or move them to the SDK defaults. Custom client factories must
+resolve the new name.
+
 Existing `AddContentType(...)`, `TrackContentViews()` and `IContentTypeMapping`
 implementations remain functional. Numeric node IDs and existing `AutoMap()` output
 remain the defaults for existing configurations. Synchronous converters remain

@@ -1,6 +1,6 @@
 ---
 name: publish-release
-description: Assess and publish coordinated Core/Search NuGet releases for selected Umbraco majors. Compare each profile with its last published source, recommend version changes, deliver missing version bumps through a PR, validate without publishing, and publish or retry approved releases. Do not use for ordinary dependency upgrades or publish merely because this skill is loaded.
+description: Assess and publish coordinated Core/Search/Commerce NuGet releases for selected Umbraco majors. Compare each profile with its last published source, recommend version changes, deliver missing version bumps through a PR, validate without publishing, and publish or retry approved releases. Do not use for ordinary dependency upgrades or publish merely because this skill is loaded.
 ---
 
 # Publish a release
@@ -20,9 +20,10 @@ or supply workflow inputs. Choose the tag and write release notes based on the a
 1. Determine whether the user wants a release assessment, validation without publishing, publication or a retry.
    A release assessment recommends scope and versions without editing files or publishing anything.
    Resolve the requested majors; distinguish an explicit v17-only request from a request to release all affected majors.
-   Inspect `Directory.Build.props` and both package projects. Core and Search share one version per profile.
-2. For each candidate major, find the latest relevant NuGet versions of **both** package IDs, including unlisted versions
-   and any partially published pair. Read the published nuspec's repository commit and the corresponding GitHub release
+   Inspect `Directory.Build.props` and the selected package projects. Each profile shares one version across
+   its packages. All profiles include Core, Search and Commerce.
+2. For each candidate major, find the latest relevant NuGet versions of all its package IDs, including unlisted versions
+   and partially published releases. Read the published nuspec's repository commit and the corresponding GitHub release
    manifest when available. Older releases use numeric tags; verify their source against Git history if the nuspec lacks
    provenance. First releases have no baseline. Never use only the most recent GitHub release for every major.
 3. Compare that profile's published source with the proposed `main` commit. Examine shared code, conditional compilation,
@@ -30,7 +31,7 @@ or supply workflow inputs. Choose the tag and write release notes based on the a
    warrant a package release, but packaged README/license/assets can change package contents. Do not infer impact solely
    from changed paths or assume a common commit means all profiles are affected. If a baseline cannot be established,
    report the uncertainty and resolve it before claiming a profile is unaffected.
-4. Present a compact table: major, published Core/Search versions, proposed version, change impact and release/skip reason.
+4. Present a compact table: major, published Core/Search/Commerce versions, proposed version, change impact and release/skip reason.
    Recommend a patch for compatible fixes or a minor for compatible features. Check public API compatibility; flag breaking
    changes rather than disguising them as a minor. Versions need not have matching minor/patch numbers across majors.
    Respect explicit scope: do not add other majors to a v17-only publication; flag any shared changes still awaiting release.
@@ -67,7 +68,7 @@ by that run. Validation creates workflow artifacts, but no Git tags, GitHub rele
 
 Only dispatch with `publish=true` when publication of that concrete scope is authorized. Creating this skill or asking for
 a simulation does not authorize an actual release. Wait for completion, inspect the job summary and the shared release
-manifest, and verify both package IDs/versions on NuGet. Complete the GitHub release through the workflow; do not stop at a
+manifest, and verify every selected package ID/version on NuGet. Complete the GitHub release through the workflow; do not stop at a
 draft or ask the user to fill in the Actions form. A draft is temporary staging for recovery, not an additional approval
 step. Do not request publication approval again when the existing authorization covers the assessed scope.
 Report the published package versions, GitHub release URL and exact source commit.

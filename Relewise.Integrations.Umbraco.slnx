@@ -15,4 +15,5 @@
   </Folder>
   <Project Path="src/Integrations.Umbraco/Integrations.Umbraco.csproj" />
   <Project Path="src/Integrations.Umbraco.Search/Integrations.Umbraco.Search.csproj" />
+  <Project Path="src/Integrations.Umbraco.Commerce/Integrations.Umbraco.Commerce.csproj" />
 </Solution>
