@@ -178,6 +178,15 @@ environment, enable this on only one instance that receives the refreshes to
 avoid duplicate exports. The setting defaults to false and has no effect on
 indexing through `ConfigureSearch()`.
 
+The integration combines pending changes for each page. A node refresh updates
+that page, while a branch refresh also updates its descendants. Changes that
+arrive after processing starts can trigger another export.
+
+Check the receiving site when removing pages. A transfer of the remaining
+content does not tell Relewise to remove a page still published on that site.
+Unpublish or remove it on the receiving site and verify the corresponding
+item in My Relewise.
+
 Run **Export** once in the receiving site's Relewise dashboard to backfill missed
 changes. Transfer a page with a changed title and verify that the published title
 appears in the target Dataset without another manual export.

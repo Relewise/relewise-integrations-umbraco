@@ -1,7 +1,10 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 using Relewise.Integrations.Umbraco.Indexing;
 using Umbraco.Cms.Core.Cache;
 using Umbraco.Cms.Core.Events;
+using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Notifications;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Services.Changes;
@@ -18,24 +21,39 @@ internal sealed class ContentCacheExportHandler(IExportSystem exports, IContentS
             notification.MessageObject is not ContentCacheRefresher.JsonPayload[] payload)
             return;
 
-        // Deploy batches cache refreshes after transfer. Hard deletes use DeletedEntityIndexingHandler.
-        const TreeChangeTypes relevant = TreeChangeTypes.RefreshNode | TreeChangeTypes.RefreshBranch |
-                                         TreeChangeTypes.Remove;
-        int[] ids = payload
-            .Where(item => !item.Blueprint && item.Id > 0 && (item.ChangeTypes & relevant) != 0)
-            .Select(item => item.Id)
-            .Distinct()
-            .ToArray();
+        var changes = new List<ExportChange>();
+        var refreshes = new Dictionary<int, TreeChangeTypes>();
+        foreach (ContentCacheRefresher.JsonPayload item in payload)
+        {
+            if (item.Blueprint)
+                continue;
 
-        if (ids.Length == 0)
-            return;
+            // Permanent removals cannot be looked up by numeric ID after commit.
+            if (item.ChangeTypes.HasFlag(TreeChangeTypes.Remove) && item.Key is { } key && key != Guid.Empty)
+            {
+                changes.Add(new ExportChange(key, ExportChangeImpact.Remove, Published: false));
+                continue;
+            }
 
-        ExportChange[] changes = ids.Chunk(500)
-            .SelectMany(batch => documents.GetByIds(batch))
-            .Select(item => new ExportChange(item.Key, ExportChangeImpact.RefreshWithDescendants, item.Published))
-            .ToArray();
+            const TreeChangeTypes relevant = TreeChangeTypes.RefreshNode | TreeChangeTypes.RefreshBranch |
+                                             TreeChangeTypes.Remove;
+            if (item.Id > 0 && (item.ChangeTypes & relevant) != 0)
+                refreshes[item.Id] = refreshes.GetValueOrDefault(item.Id) | item.ChangeTypes;
+        }
 
-        if (changes.Length > 0)
+        foreach (int[] batch in refreshes.Keys.Chunk(500))
+        {
+            foreach (IContent item in documents.GetByIds(batch))
+            {
+                TreeChangeTypes types = refreshes[item.Id];
+                ExportChangeImpact impact = types == TreeChangeTypes.RefreshNode
+                    ? ExportChangeImpact.Refresh
+                    : ExportChangeImpact.RefreshWithDescendants;
+                changes.Add(new ExportChange(item.Key, impact, item.Published));
+            }
+        }
+
+        if (changes.Count > 0)
             exports.EnqueueChanges(changes);
     }
 }

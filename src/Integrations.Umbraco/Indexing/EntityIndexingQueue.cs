@@ -23,6 +23,7 @@ internal sealed class EntityIndexingQueue(
     private readonly Queue<Work> _pending = new();
     private readonly SemaphoreSlim _processing = new(1, 1);
     private readonly AsyncLocal<Execution?> _execution = new();
+    private PendingChanges? _tail;
     private bool _flushQueued;
 
     public Task ApplyChangesAsync(IEnumerable<ExportChange> changes, CancellationToken token)
@@ -44,14 +45,20 @@ internal sealed class EntityIndexingQueue(
 
     public void EnqueueChanges(IEnumerable<ExportChange> changes)
     {
-        ExportChange[][] batches = [.. changes.Chunk(BatchSize)];
+        ExportChange[] snapshot = [.. changes];
+        if (snapshot.Length == 0)
+            return;
 
         lock (_sync)
         {
-            foreach (ExportChange[] batch in batches)
+            if (_tail == null)
             {
-                _pending.Enqueue(new Changes(batch));
+                _tail = new PendingChanges();
+                _pending.Enqueue(_tail);
             }
+
+            foreach (ExportChange change in snapshot)
+                _tail.Add(change);
         }
 
         ScheduleFlush();
@@ -63,6 +70,7 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
+            _tail = null;
             _pending.Enqueue(snapshot);
         }
 
@@ -104,6 +112,7 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
+            _tail = null;
             _pending.Enqueue(boundary);
         }
 
@@ -210,26 +219,21 @@ internal sealed class EntityIndexingQueue(
     {
         lock (_sync)
         {
-            if (!_pending.TryDequeue(out Work? work))
-            {
+            if (!_pending.TryPeek(out Work? work))
                 return null;
-            }
 
-            if (work is not Changes first)
-            {
-                return work;
-            }
+            if (work is not PendingChanges pending)
+                return _pending.Dequeue();
 
-            var combined = new List<ExportChange>(first.Items);
-
-            while (_pending.TryPeek(out Work? next) && next is Changes changes &&
-                   combined.Count + changes.Items.Length <= BatchSize)
+            Changes batch = pending.TakeBatch();
+            if (pending.IsEmpty)
             {
                 _pending.Dequeue();
-                combined.AddRange(changes.Items);
+                if (ReferenceEquals(pending, _tail))
+                    _tail = null;
             }
 
-            return new Changes([.. combined]);
+            return batch;
         }
     }
 
@@ -316,6 +320,43 @@ internal sealed class EntityIndexingQueue(
     }
 
     private abstract record Work;
+
+    // Coalesce only work still waiting between two deletion or explicit export boundaries.
+    private sealed record PendingChanges : Work
+    {
+        private readonly Queue<Guid> _order = new();
+        private readonly Dictionary<Guid, ExportChange> _changes = new();
+
+        public bool IsEmpty => _order.Count == 0;
+
+        public void Add(ExportChange change)
+        {
+            if (_changes.TryAdd(change.Id, change))
+            {
+                _order.Enqueue(change.Id);
+                return;
+            }
+
+            ExportChange previous = _changes[change.Id];
+            if (change.Impact == ExportChangeImpact.Refresh && previous.Impact != ExportChangeImpact.Refresh)
+                change = change with { Impact = ExportChangeImpact.RefreshWithDescendants };
+
+            _changes[change.Id] = change;
+        }
+
+        public Changes TakeBatch()
+        {
+            var items = new ExportChange[Math.Min(BatchSize, _order.Count)];
+            for (var i = 0; i < items.Length; i++)
+            {
+                Guid key = _order.Dequeue();
+                items[i] = _changes[key];
+                _changes.Remove(key);
+            }
+
+            return new Changes(items);
+        }
+    }
 
     private sealed record Changes(ExportChange[] Items) : Work;
 

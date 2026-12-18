@@ -291,6 +291,42 @@ public class EntityIndexingQueueTests
     }
 
     [Fact]
+    public async Task PendingChangesPreserveBranchImpactAndLatestStateAcrossBatches()
+    {
+        var fixture = new Fixture();
+        var key = Guid.NewGuid();
+        fixture.Writer.EnqueueChanges([Refresh(key)]);
+        fixture.Writer.EnqueueChanges(Enumerable.Range(0, 100).Select(_ => Refresh(Guid.NewGuid())));
+        fixture.Writer.EnqueueChanges(
+            [new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: true)]);
+        fixture.Writer.EnqueueChanges([Refresh(key) with { Published = false }]);
+
+        await fixture.DrainAsync();
+
+        Assert.Equal([100, 1], fixture.Batches.Select(batch => batch.Length));
+        ExportChange change = Assert.Single(fixture.Batches.SelectMany(batch => batch), item => item.Id == key);
+        Assert.Equal(ExportChangeImpact.RefreshWithDescendants, change.Impact);
+        Assert.False(change.Published);
+    }
+
+    [Fact]
+    public async Task LaterChangesToTheSameKeyAreNotLostAfterProcessingStarts()
+    {
+        var fixture = new Fixture();
+        var key = Guid.NewGuid();
+        fixture.Writer.EnqueueChanges([Refresh(key), Refresh(key)]);
+        fixture.Scheduled.Enqueue(_ =>
+        {
+            fixture.Writer.EnqueueChanges([Refresh(key)]);
+            return Task.CompletedTask;
+        });
+
+        await fixture.DrainAsync();
+
+        Assert.Equal([1, 1], fixture.Batches.Select(batch => batch.Length));
+    }
+
+    [Fact]
     public async Task BoundedBatchesYieldToOtherUmbracoWork()
     {
         var fixture = new Fixture();
