@@ -156,6 +156,32 @@ consent policy. The default locator returns `User.Anonymous()` and creates no vi
 cookies. Search and automatic views share the request-scoped locator. See
 [identity and tracking](docs/search.md#identity-access-and-tracking).
 
+## Umbraco Cloud content transfers
+
+[Umbraco Deploy suppresses publish notifications on the receiving site](https://docs.umbraco.com/umbraco-deploy/extending/handling-cache-refresher-notifications).
+If you use Core's notification-based exports, add this setting to the receiving
+site's `appsettings.json` and restart the site.
+
+```json
+{
+    "Relewise": {
+        "Umbraco": {
+            "UseContentCacheNotifications": true
+        }
+    }
+}
+```
+
+This switches automatic exports to content cache refreshes for both transfers
+and normal edits. Other cache updates can also trigger exports. In a multi-server
+environment, enable this on only one instance that receives the refreshes to
+avoid duplicate exports. The setting defaults to false and has no effect on
+indexing through `ConfigureSearch()`.
+
+Run **Export** once in the receiving site's Relewise dashboard to backfill missed
+changes. Transfer a page with a changed title and verify that the published title
+appears in the target Dataset without another manual export.
+
 ## Content IDs across environments
 
 Numeric Umbraco node IDs are the default Relewise IDs. Set
