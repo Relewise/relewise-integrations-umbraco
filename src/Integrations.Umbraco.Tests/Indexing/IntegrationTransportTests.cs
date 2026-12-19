@@ -43,17 +43,20 @@ public class IntegrationTransportTests
     }
 
     [Theory]
-    [InlineData(429, 2)]
-    [InlineData(408, 1)]
-    [InlineData(503, 1)]
-    public async Task BuilderOverridesOnlyTheSelectedConfigurationSetting(int status, int expected)
+    [InlineData(429, null, 2)]
+    [InlineData(408, 2, 3)]
+    [InlineData(503, 3, 4)]
+    public async Task BuilderCanOverrideTheConfiguredRetryCount(int status, int? retryCount, int expected)
     {
         var services = new ServiceCollection();
         var builder = new UmbracoSearchTestBuilder(services);
         services.AddSingleton(builder.Config);
         builder.Config["Relewise:Umbraco:IntegrationRetries:MaxRetryAttempts"] = "1";
-        builder.Config["Relewise:Umbraco:IntegrationRetries:RateLimitOnly"] = "false";
-        builder.AddRelewise(options => options.IntegrationRetries.RateLimitOnly = true);
+        builder.AddRelewise(options =>
+        {
+            if (retryCount.HasValue)
+                options.IntegrationRetries.MaxRetryAttempts = retryCount.Value;
+        });
 
         using ServiceProvider provider = services.BuildServiceProvider();
         IntegrationRetryOptions retries = provider.GetRequiredService<IOptions<IntegrationRetryOptions>>().Value;

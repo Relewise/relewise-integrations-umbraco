@@ -20,7 +20,7 @@ public class RelewiseUmbracoOptionsBuilder
     public bool UseContentKeysAsIds { get; set; }
 
     /// <summary>
-    /// Override individual settings from <c>Relewise:Umbraco:IntegrationRetries</c>.
+    /// Override the retry count configured under <c>Relewise:Umbraco:IntegrationRetries</c>.
     /// </summary>
     public IntegrationRetryOptions IntegrationRetries { get; } = new();
 

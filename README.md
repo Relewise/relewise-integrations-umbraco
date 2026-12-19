@@ -199,13 +199,13 @@ arrive after processing starts can trigger another export.
 
 ### Integration retries and recovery
 
-The integration tracker retries a failed HTTP request up to twice on connection
+By default, the integration tracker retries a request up to twice on connection
 errors, HTTP 408, 429 and 5xx. It uses exponential backoff with jitter and
 honors `Retry-After` within the tracker timeout. A lost response can result
 in duplicate writes and extra consumption. Behavioral tracking, data queries
 and custom HTTP clients keep their existing policies.
 
-To retry only rate-limited requests once, set these values in `appsettings.json`
+To allow one retry per request, set `MaxRetryAttempts` in `appsettings.json`
 and restart the site.
 
 ```json
@@ -213,8 +213,7 @@ and restart the site.
   "Relewise": {
     "Umbraco": {
       "IntegrationRetries": {
-        "MaxRetryAttempts": 1,
-        "RateLimitOnly": true
+        "MaxRetryAttempts": 1
       }
     }
   }
@@ -222,11 +221,8 @@ and restart the site.
 ```
 
 `MaxRetryAttempts` counts additional attempts per HTTP request. It defaults to
-`2`. Set it to `0` to disable automatic retries. `RateLimitOnly` defaults to
-`false`. When enabled, only an HTTP 429 response can trigger a retry.
-
-The `AddRelewise` callback can override either value independently. For example,
-`options.IntegrationRetries.RateLimitOnly = true;` keeps the configured retry count.
+`2`. Set it to `0` to disable automatic retries. To override the configuration
+in the `AddRelewise` callback, set `options.IntegrationRetries.MaxRetryAttempts`.
 
 After a failed automatic change or deletion, fix the underlying problem and
 call `await recovery.RetryAsync(token)` on the same instance. Resolve

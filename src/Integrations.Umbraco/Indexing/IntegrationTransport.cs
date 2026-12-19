@@ -1,8 +1,6 @@
 using System;
-using System.Net;
 using System.Net.Http;
 using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
@@ -45,12 +43,6 @@ internal sealed class IntegrationTransport : IDisposable
             UseJitter = true,
             ShouldRetryAfterHeader = true
         };
-
-        if (retries.RateLimitOnly)
-        {
-            strategy.ShouldHandle = args =>
-                ValueTask.FromResult(args.Outcome.Result?.StatusCode == HttpStatusCode.TooManyRequests);
-        }
 
         // The SDK supplies a single cancellation budget covering all attempts and delays.
         ResiliencePipeline<HttpResponseMessage> pipeline = new ResiliencePipelineBuilder<HttpResponseMessage>()
