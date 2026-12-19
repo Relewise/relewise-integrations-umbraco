@@ -598,9 +598,9 @@ public class EntityIndexingQueueTests
             .Callback<Func<CancellationToken, Task>>(scheduled.SetResult);
 
         var key = Guid.NewGuid();
-        var branch = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: null);
+        var branch = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants);
         fixture.Writer.EnqueueChanges([branch]);
-        fixture.Writer.EnqueueChanges([new ExportChange(key, ExportChangeImpact.Refresh, Published: null)]);
+        fixture.Writer.EnqueueChanges([new ExportChange(key, ExportChangeImpact.Refresh)]);
         Assert.False(scheduled.Task.IsCompleted);
 
         roles.SetupGet(value => value.CurrentServerRole).Returns(role);
@@ -644,7 +644,8 @@ public class EntityIndexingQueueTests
             It.Is<ExportBatch>(batch => batch.Changes.Length == 100 &&
                 batch.Changes.All(change => change.Impact == ExportChangeImpact.Remove && change.Published == false)),
             It.IsAny<CancellationToken>()), Times.Once);
-        content.Verify(value => value.GetById(changes.Last().Id), Times.Never);
+        content.Verify(value => value.GetByIds(
+            It.Is<IEnumerable<Guid>>(keys => keys.Contains(changes.Last().Id))), Times.Never);
     }
 
     [Fact]
@@ -654,7 +655,8 @@ public class EntityIndexingQueueTests
         var content = new Mock<IContentService>();
         var missing = new DeletedEntity(typeof(Product), "missing", Guid.NewGuid(), Synchronize: true);
         var restored = new DeletedEntity(typeof(Product), "restored", Guid.NewGuid(), Synchronize: true);
-        content.Setup(value => value.GetById(restored.NodeKey)).Returns(Mock.Of<IContent>());
+        content.Setup(value => value.GetByIds(It.IsAny<IEnumerable<Guid>>()))
+            .Returns([Mock.Of<IContent>(node => node.Key == restored.NodeKey)]);
         fixture.Operations.SetupSequence(value =>
                 value.DeleteAsync(It.IsAny<DeletionBatch>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException())
@@ -698,9 +700,12 @@ public class EntityIndexingQueueTests
             fixture.Writer.RecoverAsync(content.Object, CancellationToken.None));
         await fixture.Writer.RecoverAsync(content.Object, CancellationToken.None);
 
-        content.Verify(value => value.GetById(changes[0].Id), Times.Never);
-        content.Verify(value => value.GetById(changes[100].Id), Times.Once);
-        content.Verify(value => value.GetById(changes[204].Id), Times.Exactly(2));
+        content.Verify(value => value.GetByIds(
+            It.Is<IEnumerable<Guid>>(keys => keys.Contains(changes[0].Id))), Times.Never);
+        content.Verify(value => value.GetByIds(
+            It.Is<IEnumerable<Guid>>(keys => keys.Contains(changes[100].Id))), Times.Once);
+        content.Verify(value => value.GetByIds(
+            It.Is<IEnumerable<Guid>>(keys => keys.Contains(changes[204].Id))), Times.Exactly(2));
     }
 
     [Fact]
@@ -709,7 +714,8 @@ public class EntityIndexingQueueTests
         var fixture = new Fixture();
         var key = Guid.NewGuid();
         var content = new Mock<IContentService>();
-        content.Setup(value => value.GetById(key)).Returns(Mock.Of<IContent>(node => node.Published));
+        content.Setup(value => value.GetById(key))
+            .Returns(Mock.Of<IContent>(node => node.Published && node.Key == key));
         fixture.Operations.SetupSequence(value =>
                 value.ApplyChangesAsync(It.IsAny<ExportBatch>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new TimeoutException())
@@ -774,7 +780,8 @@ public class EntityIndexingQueueTests
         }
 
         content.Verify(value => value.GetById(items[200].Id), Times.Once);
-        content.Verify(value => value.GetById(items[0].Id), Times.Exactly(2));
+        content.Verify(value => value.GetByIds(
+            It.Is<IEnumerable<Guid>>(keys => keys.Contains(items[0].Id))), Times.Exactly(2));
     }
 
     [Fact]
@@ -880,9 +887,98 @@ public class EntityIndexingQueueTests
         await fixture.DrainAsync();
         await fixture.Writer.RecoverAsync(content.Object, CancellationToken.None);
 
-        content.Verify(value => value.GetById(entities[2].NodeKey), Times.Once);
-        content.Verify(value => value.GetById(removed), Times.Once);
+        content.Verify(value => value.GetByIds(
+            It.Is<IEnumerable<Guid>>(keys => keys.SequenceEqual(new[] { entities[2].NodeKey, removed }))), Times.Once);
         content.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CancelledWaitingSearchChangeIsRecoverableUntilSuperseded(bool replaced)
+    {
+        var fixture = new Fixture();
+        var blocker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task earlier = fixture.Writer.ExecuteAsync(_ => blocker.Task, CancellationToken.None);
+        using var cancellation = new CancellationTokenSource();
+        ExportChange change = Refresh(Guid.NewGuid());
+
+        Task pending = fixture.Writer.ApplyChangesAsync([change], cancellation.Token);
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
+        blocker.SetResult();
+        await earlier;
+
+        if (replaced)
+            await fixture.Writer.ApplyChangesAsync([change], CancellationToken.None);
+
+        await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
+        await fixture.DrainAsync();
+        ExportChange delivered = Assert.Single(Assert.Single(fixture.Batches));
+        Assert.Equal(change.Id, delivered.Id);
+        Assert.Equal(replaced, delivered.Published);
+    }
+
+    [Fact]
+    public async Task FailedPreparedSearchSubmissionRecoversFromCurrentContentOnlyOnce()
+    {
+        var fixture = new Fixture();
+        var key = Guid.NewGuid();
+        var documents = new ExportSourceBatch();
+        documents.Keys.Add(key);
+        documents.Documents.Add(key, new ExportSourceDocument([], [], AccessIds: null));
+        fixture.Operations.Setup(value => value.ApplyChangesAsync(
+                It.Is<ExportBatch>(batch => batch.Prepared == documents), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            fixture.Writer.ApplyDocumentsAsync(documents, CancellationToken.None));
+        documents.Keys.Clear();
+        documents.Documents.Clear();
+        var content = Mock.Of<IContentService>();
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+
+        Assert.Equal(new ExportChange(key, ExportChangeImpact.Remove), Assert.Single(Assert.Single(fixture.Batches)));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task RebuildClearsOnlyConfirmedWork(bool permanentlyDelete, bool succeeds)
+    {
+        var fixture = new Fixture();
+        fixture.Operations.SetupSequence(value =>
+                value.ApplyChangesAsync(It.IsAny<ExportBatch>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask);
+        fixture.Operations.SetupSequence(value =>
+                value.DeleteAsync(It.IsAny<DeletionBatch>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask);
+        fixture.Writer.EnqueueChanges([Refresh(Guid.NewGuid())]);
+        var deleted = new DeletedEntity(typeof(Product), "sku", Guid.NewGuid(), Synchronize: true);
+        fixture.Writer.EnqueueDeletion([deleted], []);
+        await fixture.DrainAsync();
+
+        if (succeeds)
+        {
+            await fixture.Writer.RebuildAsync(permanentlyDelete);
+        }
+        else
+        {
+            fixture.Operations.Setup(value => value.RebuildAsync(permanentlyDelete, It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new TimeoutException());
+            await Assert.ThrowsAsync<TimeoutException>(() => fixture.Writer.RebuildAsync(permanentlyDelete));
+        }
+
+        await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
+        fixture.Operations.Verify(value => value.ApplyChangesAsync(
+            It.IsAny<ExportBatch>(), It.IsAny<CancellationToken>()), Times.Exactly(succeeds ? 1 : 2));
+        fixture.Operations.Verify(value => value.DeleteAsync(
+            It.IsAny<DeletionBatch>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(succeeds && permanentlyDelete ? 1 : 2));
     }
 
     private static ExportChange Refresh(Guid key)

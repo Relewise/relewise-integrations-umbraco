@@ -19,8 +19,18 @@ internal sealed class EntityIndexingQueue(
     IBackgroundTaskQueue queue,
     IHostApplicationLifetime lifetime,
     ILogger<EntityIndexingQueue> logger,
-    ContentCacheExportPolicy? cachePolicy = null)
+    ContentCacheExportPolicy? cachePolicy)
 {
+    // Retain the constructor used by the separately packaged Search integration.
+    public EntityIndexingQueue(
+        IEntityIndexingOperations indexing,
+        IBackgroundTaskQueue queue,
+        IHostApplicationLifetime lifetime,
+        ILogger<EntityIndexingQueue> logger)
+        : this(indexing, queue, lifetime, logger, cachePolicy: null)
+    {
+    }
+
     private const int BatchSize = 100;
     private readonly Lock _sync = new();
     private readonly Queue<Work> _pending = new();
@@ -37,12 +47,21 @@ internal sealed class EntityIndexingQueue(
             token);
     }
 
+    public Task ApplyDocumentsAsync(ExportSourceBatch documents, CancellationToken token)
+    {
+        ExportBatch batch = ExportBatch.FromDocuments(documents);
+        return ExecuteAsync(cancellation => _failed.ApplyAsync(indexing, batch, cancellation), batch.Changes, token);
+    }
+
     public Task ApplyChangesAsync(IEnumerable<ExportChange> changes, CancellationToken token)
     {
         ExportChange[][] batches = [.. changes.Chunk(BatchSize)];
 
         // Umbraco already scheduled this work; use the same writer without another background handoff.
-        return ExecuteAsync(cancellation => ApplyBatchesAsync(batches, cancellation), token);
+        return ExecuteAsync(
+            cancellation => ApplyBatchesAsync(batches, cancellation),
+            batches.SelectMany(batch => batch),
+            token);
     }
 
     private async Task ApplyBatchesAsync(ExportChange[][] batches, CancellationToken token)
@@ -114,11 +133,19 @@ internal sealed class EntityIndexingQueue(
 
     public Task RebuildAsync(bool permanentlyDelete = false, CancellationToken token = default)
     {
-        return ExecuteAsync(cancellation => indexing.RebuildAsync(permanentlyDelete, cancellation), token);
+        return ExecuteAsync(async cancellation =>
+        {
+            await indexing.RebuildAsync(permanentlyDelete, cancellation);
+            _failed.CompleteRebuild(permanentlyDelete);
+        }, token);
     }
 
-    public async Task ExecuteAsync(
+    public Task ExecuteAsync(Func<CancellationToken, Task> action, CancellationToken token) =>
+        ExecuteAsync(action, automatic: null, token);
+
+    private async Task ExecuteAsync(
         Func<CancellationToken, Task> action,
+        IEnumerable<ExportChange>? automatic,
         CancellationToken token)
     {
         if (_execution.Value is { Active: true })
@@ -128,7 +155,7 @@ internal sealed class EntityIndexingQueue(
         }
 
         // Queued work retains the caller's token; the linked source belongs only to this wait.
-        var boundary = new Boundary(action, token);
+        var boundary = new Boundary(action, automatic, token);
 
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.ApplicationStopping);
 
@@ -167,7 +194,16 @@ internal sealed class EntityIndexingQueue(
         }
         catch (OperationCanceledException) when (waiting.IsCancellationRequested)
         {
+            // Another writer may already be using the caller's scope. Wait for it to finish in that case.
+            if (boundary.TakeAction() == null)
+            {
+                await boundary.Completion.Task;
+                return;
+            }
+
             boundary.Completion.TrySetCanceled(waiting.Token);
+            if (automatic != null)
+                ScheduleFlush();
 
             throw;
         }
@@ -350,15 +386,20 @@ internal sealed class EntityIndexingQueue(
 
                     break;
                 case Boundary boundary:
-                    if (boundary.Completion.Task.IsCompleted)
-                    {
-                        break; // A waiting caller may have cancelled.
-                    }
-
+                    Func<CancellationToken, Task>? action = boundary.TakeAction();
                     using (var linked = CancellationTokenSource.CreateLinkedTokenSource(token, boundary.Token))
                     {
-                        linked.Token.ThrowIfCancellationRequested();
-                        await boundary.Action(linked.Token);
+                        if (action == null || linked.IsCancellationRequested)
+                        {
+                            // Preserve the original ordering relative to later successes on the same keys.
+                            if (boundary.Automatic != null)
+                                _failed.RememberChanges(boundary.Automatic);
+
+                            boundary.Completion.TrySetCanceled(linked.Token);
+                            break;
+                        }
+
+                        await action(linked.Token);
                     }
 
                     boundary.Completion.TrySetResult();
@@ -452,8 +493,24 @@ internal sealed class EntityIndexingQueue(
 
     private sealed record Deletion(DeletedEntity[] Entities, Guid[] Parents) : Work;
 
-    private sealed record Boundary(Func<CancellationToken, Task> Action, CancellationToken Token) : Work
+    private sealed record Boundary : Work
     {
+        private Func<CancellationToken, Task>? _action;
+
+        public Boundary(
+            Func<CancellationToken, Task> action,
+            IEnumerable<ExportChange>? automatic,
+            CancellationToken token)
+        {
+            _action = action;
+            Automatic = automatic;
+            Token = token;
+        }
+
+        public Func<CancellationToken, Task>? TakeAction() => Interlocked.Exchange(ref _action, null);
+
+        public IEnumerable<ExportChange>? Automatic { get; }
+        public CancellationToken Token { get; }
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

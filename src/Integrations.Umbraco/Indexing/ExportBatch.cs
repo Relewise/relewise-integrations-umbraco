@@ -13,6 +13,17 @@ namespace Relewise.Integrations.Umbraco.Indexing;
 internal sealed class ExportBatch(ExportChange[] changes)
 {
     public ExportChange[] Changes { get; } = changes;
+    public ExportSourceBatch? Prepared { get; private init; }
+
+    public static ExportBatch FromDocuments(ExportSourceBatch documents)
+    {
+        ExportChange[] changes = [.. documents.Keys.Select(key =>
+            documents.Documents.ContainsKey(key)
+                ? new ExportChange(key, ExportChangeImpact.Refresh, Published: true)
+                : new ExportChange(key, ExportChangeImpact.Remove))];
+        return new ExportBatch(changes) { Prepared = documents };
+    }
+
     public bool Recovering { get; init; }
     public Dictionary<Guid, Exception> MappingErrors { get; } = new();
     public IEnumerable<Guid>? Remaining { get; private set; }

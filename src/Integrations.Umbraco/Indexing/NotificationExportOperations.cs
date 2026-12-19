@@ -26,46 +26,9 @@ internal sealed class NotificationExportOperations(
     IServiceScopeFactory scopeFactory,
     RelewiseUmbracoConfiguration configuration,
     ILogger<NotificationExportOperations> logger,
-    TimeProvider? clock = null) : IEntityIndexingOperations
+    TimeProvider? clock = null) : EntityIndexingOperations(scopeFactory, clock)
 {
-    private long _lastAutomaticVersion;
-    private long _lastExportVersion;
-
-    public Task ExportAsync(
-        IEnumerable<Guid> keys,
-        ContentUpdate.UpdateKind? contentUpdateKind = null,
-        long? feedVersion = null,
-        CancellationToken token = default)
-    {
-        return RunAsync(keys, rebuild: false, permanentlyDelete: false, contentUpdateKind, feedVersion, token: token);
-    }
-
-    public Task RebuildAsync(bool permanentlyDelete = false, CancellationToken token = default)
-    {
-        return RunAsync([], rebuild: true, permanentlyDelete: permanentlyDelete, token: token);
-    }
-
-    public Task ApplyChangesAsync(ExportBatch batch, CancellationToken token)
-    {
-        return RunAsync([], rebuild: false, permanentlyDelete: false, batch: batch, token: token);
-    }
-
-    public async Task DeleteAsync(DeletionBatch batch, CancellationToken token)
-    {
-        if (batch.Entities.Length == 0)
-            return;
-
-        token.ThrowIfCancellationRequested();
-
-        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
-
-        var clients = scope.ServiceProvider.GetRequiredService<IRelewiseClientFactory>();
-        ITracker tracker = IntegrationTransport.GetTracker(clients, scope.ServiceProvider);
-
-        await batch.SendAsync(clients, tracker, token);
-    }
-
-    private async Task RunAsync(
+    protected override async Task RunAsync(
         IEnumerable<Guid> keys,
         bool rebuild,
         bool permanentlyDelete,
@@ -86,7 +49,7 @@ internal sealed class NotificationExportOperations(
 
         try
         {
-            await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+            await using AsyncServiceScope scope = ScopeFactory.CreateAsyncScope();
             IServiceProvider services = scope.ServiceProvider;
 
             using UmbracoContextReference context = services
@@ -106,8 +69,7 @@ internal sealed class NotificationExportOperations(
             requested.UnionWith(collected.Keys);
             await using var operation = new MappingOperation(services, token) { FullRebuild = rebuild };
 
-            long version = feedVersion ?? NextVersion();
-            _lastExportVersion = version;
+            long version = NextVersion(feedVersion);
 
             string[] siteCultures = (await services.GetRequiredService<ILanguageService>().GetAllAsync())
                 .Select(language => language.IsoCode)
@@ -279,26 +241,6 @@ internal sealed class NotificationExportOperations(
         return (batch, variants);
     }
 
-    private static (Guid[] Keys, bool Delete)[] ResolveRemovals(
-        IContentService content,
-        Guid[] unavailable,
-        CancellationToken token)
-    {
-        if (unavailable.Length == 1)
-            return [(unavailable, content.GetById(unavailable[0]) == null)];
-
-        var existing = new HashSet<Guid>();
-        foreach (Guid[] batch in unavailable.Chunk(500))
-        {
-            token.ThrowIfCancellationRequested();
-            existing.UnionWith(content.GetByIds(batch).Select(item => item.Key));
-        }
-
-        return unavailable.GroupBy(key => !existing.Contains(key))
-            .Select(group => (group.ToArray(), group.Key))
-            .ToArray();
-    }
-
     private static void IncludeDescendants(
         IContentService content,
         int parentId,
@@ -313,20 +255,5 @@ internal sealed class NotificationExportOperations(
             token.ThrowIfCancellationRequested();
             keys.UnionWith(content.GetPagedDescendants(parentId, page++, pageSize, out total).Select(node => node.Key));
         } while ((long)page * pageSize < total);
-    }
-
-    private long NextVersion()
-    {
-        long now = (clock ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds();
-
-        // This system serializes operations; clock resolution must not reuse an export marker.
-        _lastAutomaticVersion = Math.Max(now, _lastAutomaticVersion + 1);
-
-        if (_lastAutomaticVersion == _lastExportVersion)
-        {
-            _lastAutomaticVersion++;
-        }
-
-        return _lastAutomaticVersion;
     }
 }

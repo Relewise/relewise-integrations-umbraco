@@ -101,8 +101,8 @@ public class SearchExportOperationsTests
 
         await fixture.Writer.ApplyChangesAsync(
             new ExportBatch([
-                new ExportChange(removed, ExportChangeImpact.Remove, false),
-                new ExportChange(draft, ExportChangeImpact.Refresh, false)
+                new ExportChange(removed, ExportChangeImpact.Remove),
+                new ExportChange(draft, ExportChangeImpact.Refresh)
             ]),
             CancellationToken.None);
 

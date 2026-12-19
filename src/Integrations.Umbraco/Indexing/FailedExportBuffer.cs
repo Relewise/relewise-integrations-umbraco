@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
+using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Sync;
 
@@ -40,7 +41,7 @@ internal sealed class FailedExportBuffer(ILogger logger)
             {
                 CompleteChanges(batch);
                 RememberChanges(batch.Remaining.Select(key =>
-                    new ExportChange(key, ExportChangeImpact.Refresh, Published: null)));
+                    new ExportChange(key, ExportChangeImpact.Refresh)));
             }
 
             throw;
@@ -74,8 +75,16 @@ internal sealed class FailedExportBuffer(ILogger logger)
         if (batch.MappingErrors.Count > 0)
         {
             RememberChanges(batch.MappingErrors.Keys.Select(key =>
-                new ExportChange(key, ExportChangeImpact.Refresh, Published: null)));
+                new ExportChange(key, ExportChangeImpact.Refresh)));
         }
+    }
+
+    public void CompleteRebuild(bool permanentlyDelete)
+    {
+        _changes.Clear();
+        _refreshKeys.Clear();
+        if (permanentlyDelete)
+            _deletions.Clear();
     }
 
     public void CompleteRefresh(IEnumerable<Guid> keys)
@@ -222,7 +231,9 @@ internal sealed class FailedExportBuffer(ILogger logger)
         DeletedEntity[] batch,
         CancellationToken token)
     {
-        DeletedEntity[] missing = [.. batch.Where(entity => content.GetById(entity.NodeKey) == null)];
+        HashSet<Guid> existing = [.. ReadNodes(content, [.. batch.Select(entity => entity.NodeKey)])
+            .Select(node => node.Key)];
+        DeletedEntity[] missing = [.. batch.Where(entity => !existing.Contains(entity.NodeKey))];
         foreach (DeletedEntity restored in batch.Except(missing))
         {
             _deletions.Remove(restored);
@@ -238,17 +249,28 @@ internal sealed class FailedExportBuffer(ILogger logger)
     private ExportChange[] CurrentChanges(IContentService content, Guid[] batch, CancellationToken token)
     {
         // The published Search strategy may ignore a draft refresh. Explicitly reconcile removals.
+        HashSet<Guid> publishedKeys = [.. ReadNodes(content, batch)
+            .Where(node => node.Published && !node.Trashed)
+            .Select(node => node.Key)];
         var current = new ExportChange[batch.Length];
         for (var index = 0; index < batch.Length; index++)
         {
             token.ThrowIfCancellationRequested();
             Guid key = batch[index];
-            bool published = content.GetById(key) is { Published: true, Trashed: false };
+            bool published = publishedKeys.Contains(key);
             ExportChangeImpact impact = published ? _changes[key] : ExportChangeImpact.Remove;
             current[index] = new ExportChange(key, impact, published);
         }
 
         return current;
+    }
+
+    private static IEnumerable<IContent> ReadNodes(IContentService content, Guid[] keys)
+    {
+        if (keys.Length > 1)
+            return content.GetByIds(keys);
+
+        return content.GetById(keys[0]) is { } node ? [node] : [];
     }
 
     private bool HasCapacity()

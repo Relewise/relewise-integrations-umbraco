@@ -65,7 +65,7 @@ public class CacheExportTests
         }
 
         Times times = enabled && notifications && !disabled ? Times.Once() : Times.Never();
-        var expected = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: null);
+        var expected = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants);
         exports.Verify(system => system.EnqueueChanges(It.Is<IEnumerable<ExportChange>>(items =>
             items.SequenceEqual(new[] { expected }))), times);
         exports.Verify(system => system.EnqueueChanges(It.IsAny<IEnumerable<ExportChange>>()),
@@ -91,7 +91,7 @@ public class CacheExportTests
 
         if (enqueue)
         {
-            var expected = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: null);
+            var expected = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants);
             Assert.Equal(expected, Assert.Single(changes));
         }
         else
@@ -131,8 +131,8 @@ public class CacheExportTests
 
         Assert.Equal(
             [
-                new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: null),
-                new ExportChange(other, ExportChangeImpact.Refresh, Published: null)
+                new ExportChange(key, ExportChangeImpact.RefreshWithDescendants),
+                new ExportChange(other, ExportChangeImpact.Refresh)
             ],
             changes);
     }
@@ -152,7 +152,7 @@ public class CacheExportTests
             new Payload { Id = 0, ChangeTypes = TreeChangeTypes.RefreshAll }
         ]));
 
-        Assert.Equal(new ExportChange(key, ExportChangeImpact.Refresh, Published: null), change);
+        Assert.Equal(new ExportChange(key, ExportChangeImpact.Refresh), change);
         documents.Verify(service => service.GetByIds(It.Is<IEnumerable<int>>(ids => ids.SequenceEqual(new[] { 42 }))),
             Times.Once);
     }
@@ -212,7 +212,7 @@ public class CacheExportTests
             new Payload { Id = 42, ChangeTypes = TreeChangeTypes.RefreshNode }
         ]));
 
-        Assert.Equal(new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: null), change);
+        Assert.Equal(new ExportChange(key, ExportChangeImpact.RefreshWithDescendants), change);
     }
 
     private static List<ExportChange> Dispatch(

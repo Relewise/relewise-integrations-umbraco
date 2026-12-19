@@ -13,7 +13,9 @@ internal interface IExportSystem
 {
     bool UsesContentNotifications { get; }
 
-    Task RecoverAsync(IContentService content, CancellationToken token);
+    // Older Search binaries can still export but do not expose a recovery queue.
+    Task RecoverAsync(IContentService content, CancellationToken token) =>
+        throw new NotSupportedException("Update Relewise Search to the matching Core version to retry failed exports.");
 
     Task ExportAsync(
         IEnumerable<Guid> keys,

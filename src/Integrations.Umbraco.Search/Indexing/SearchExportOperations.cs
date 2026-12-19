@@ -27,59 +27,20 @@ internal sealed class SearchExportOperations(
     IServiceScopeFactory scopeFactory,
     RelewiseUmbracoConfiguration configuration,
     ILogger<SearchExportOperations> logger,
-    TimeProvider? clock = null) : IEntityIndexingOperations
+    TimeProvider? clock = null) : EntityIndexingOperations(scopeFactory, clock)
 {
     public const string IndexAlias = "Relewise_MappedEntities";
-    private long _lastAutomaticVersion;
-    private long _lastExportVersion;
 
-    public Task ExportAsync(
-        IEnumerable<Guid> keys,
-        ContentUpdate.UpdateKind? contentUpdateKind = null,
-        long? feedVersion = null,
-        CancellationToken token = default)
-    {
-        return RunAsync(keys, rebuild: false, permanentlyDelete: false, contentUpdateKind, feedVersion, token: token);
-    }
+    public Task ApplyDocumentsAsync(ExportSourceBatch documents, CancellationToken token) =>
+        ApplyChangesAsync(ExportBatch.FromDocuments(documents), token);
 
-    public Task RebuildAsync(bool permanentlyDelete = false, CancellationToken token = default)
-    {
-        return RunAsync([], rebuild: true, permanentlyDelete: permanentlyDelete, token: token);
-    }
-
-    public Task ApplyDocumentsAsync(ExportSourceBatch documents, CancellationToken token)
-    {
-        return RunAsync(documents.Keys, rebuild: false, permanentlyDelete: false, prepared: documents, token: token);
-    }
-
-    public Task ApplyChangesAsync(ExportBatch batch, CancellationToken token)
-    {
-        return RunAsync([], rebuild: false, permanentlyDelete: false, batch: batch, token: token);
-    }
-
-    public async Task DeleteAsync(DeletionBatch batch, CancellationToken token)
-    {
-        if (batch.Entities.Length == 0)
-            return;
-
-        token.ThrowIfCancellationRequested();
-
-        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
-
-        var clients = scope.ServiceProvider.GetRequiredService<IRelewiseClientFactory>();
-        ITracker tracker = IntegrationTransport.GetTracker(clients, scope.ServiceProvider);
-
-        await batch.SendAsync(clients, tracker, token);
-    }
-
-    private async Task RunAsync(
+    protected override async Task RunAsync(
         IEnumerable<Guid> keys,
         bool rebuild,
         bool permanentlyDelete,
         ContentUpdate.UpdateKind? contentUpdateKind = null,
         long? feedVersion = null,
         ExportBatch? batch = null,
-        ExportSourceBatch? prepared = null,
         CancellationToken token = default)
     {
         if (!configuration.Mappings.HasExports)
@@ -94,7 +55,7 @@ internal sealed class SearchExportOperations(
 
         try
         {
-            await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+            await using AsyncServiceScope scope = ScopeFactory.CreateAsyncScope();
             IServiceProvider services = scope.ServiceProvider;
 
             using UmbracoContextReference context = services
@@ -106,8 +67,7 @@ internal sealed class SearchExportOperations(
             var exportSource = services.GetRequiredService<UmbracoSearchExportSource>();
 
             await using var operation = new MappingOperation(services, token) { FullRebuild = rebuild };
-            long version = feedVersion ?? NextVersion();
-            _lastExportVersion = version;
+            long version = NextVersion(feedVersion);
             string[] siteCultures = (await services.GetRequiredService<ILanguageService>().GetAllAsync())
                 .Select(language => language.IsoCode)
                 .ToArray();
@@ -128,7 +88,7 @@ internal sealed class SearchExportOperations(
             }
 
             HashSet<Guid> requested = [.. keys];
-            ExportSourceBatch collected = prepared ?? await exportSource.CollectAsync(
+            ExportSourceBatch collected = batch?.Prepared ?? await exportSource.CollectAsync(
                 batch?.Changes ??
                 [
                     .. requested.Select(key => new ExportChange(key, ExportChangeImpact.Refresh, Published: true))
@@ -217,11 +177,7 @@ internal sealed class SearchExportOperations(
             if (unavailable.Length > 0)
             {
                 (Guid[] Keys, bool Delete)[] removals =
-                [
-                    .. unavailable.GroupBy(key => services.GetRequiredService<IContentService>()
-                            .GetById(key) == null)
-                        .Select(group => (Keys: group.ToArray(), Delete: group.Key))
-                ];
+                    ResolveRemovals(services.GetRequiredService<IContentService>(), unavailable, token);
 
                 await EntityExportDelivery.ReconcileAsync(
                     clients,
@@ -265,7 +221,6 @@ internal sealed class SearchExportOperations(
                 siteCultures,
                 version,
                 contentUpdateKind: null,
-                batch: null,
                 batchToken);
             List<Trackable> updates = EntityExportRequests.Updates(mapped.Entities);
             if (updates.Count > 0)
@@ -321,20 +276,5 @@ internal sealed class SearchExportOperations(
             requested.Add(key, input);
             return input;
         };
-    }
-
-    private long NextVersion()
-    {
-        long now = (clock ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds();
-
-        // This system serializes operations; clock resolution must not reuse an export marker.
-        _lastAutomaticVersion = Math.Max(now, _lastAutomaticVersion + 1);
-
-        if (_lastAutomaticVersion == _lastExportVersion)
-        {
-            _lastAutomaticVersion++;
-        }
-
-        return _lastAutomaticVersion;
     }
 }

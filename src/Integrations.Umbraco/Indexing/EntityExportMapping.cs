@@ -14,6 +14,27 @@ namespace Relewise.Integrations.Umbraco.Indexing;
 
 internal static class EntityExportMapping
 {
+    // Called by Search versions released before per-request progress tracking.
+    public static Task<MappedExportBatch> MapAsync(
+        RelewiseUmbracoConfiguration configuration,
+        IUmbracoContext context,
+        MappingOperation operation,
+        IReadOnlyDictionary<Guid, ExportSourceDocument> documents,
+        string[] siteCultures,
+        long version,
+        ContentUpdate.UpdateKind? contentUpdateKind,
+        CancellationToken token) =>
+        MapAsync(
+            configuration,
+            context,
+            operation,
+            documents,
+            siteCultures,
+            version,
+            contentUpdateKind,
+            batch: null,
+            token);
+
     public static async Task<MappedExportBatch> MapAsync(
         RelewiseUmbracoConfiguration configuration,
         IUmbracoContext context,

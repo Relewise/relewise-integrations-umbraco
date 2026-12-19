@@ -19,6 +19,28 @@ namespace Relewise.Integrations.Umbraco.Indexing;
 
 internal static class EntityExportDelivery
 {
+    // Keep the entry points referenced by previously released Search assemblies.
+    public static Task ReconcileAsync(
+        IRelewiseClientFactory clients,
+        IEnumerable<EntityReconciliationRequest> requests,
+        CancellationToken token) =>
+        ReconcileAsync(clients, clients.GetClient<ITracker>(Constants.ClientNames.Integration), requests, token);
+
+    public static async Task MarkUnavailableAsync(
+        IDataAccessor reader,
+        ITracker tracker,
+        Type type,
+        FilterCollection filters,
+        CancellationToken token)
+    {
+        List<Trackable> updates = await AvailabilityUpdatesAsync(reader, type, filters, token);
+        if (updates.Count > 0)
+            await tracker.TrackAsync(updates, token);
+    }
+
+    public static Trackable DeleteIdentity(Type type, string id) =>
+        Administrative(type, new FilterCollection(IdentityFilter(type, id)), delete: true, enable: false);
+
     public static async Task ReconcileAsync(
         IRelewiseClientFactory clients,
         ITracker tracker,
@@ -184,16 +206,19 @@ internal static class EntityExportDelivery
     {
         // A different Umbraco node may already own the same business ID when this request reaches Relewise.
         Type type = entity.EntityType;
-        Filter identity = type == typeof(Product) ? new ProductIdFilter(entity.Id)
-            : type == typeof(Content) ? new ContentIdFilter(entity.Id)
-            : type == typeof(Brand) ? new BrandIdFilter(entity.Id)
-            : type == typeof(ProductCategory) ? new ProductCategoryIdFilter(entity.Id, CategoryScope.ImmediateParent)
-            : new ContentCategoryIdFilter(entity.Id, CategoryScope.ImmediateParent);
-
         var filters = new FilterCollection(
-            identity,
+            IdentityFilter(type, entity.Id),
             DataFilter(type, RelewiseDataKeys.NodeKey, new EqualsCondition(entity.NodeKey.ToString("D"))));
         return Administrative(type, filters, delete: true, enable: false);
+    }
+
+    private static Filter IdentityFilter(Type type, string id)
+    {
+        return type == typeof(Product) ? new ProductIdFilter(id)
+            : type == typeof(Content) ? new ContentIdFilter(id)
+            : type == typeof(Brand) ? new BrandIdFilter(id)
+            : type == typeof(ProductCategory) ? new ProductCategoryIdFilter(id, CategoryScope.ImmediateParent)
+            : new ContentCategoryIdFilter(id, CategoryScope.ImmediateParent);
     }
 
     public static Trackable Administrative(

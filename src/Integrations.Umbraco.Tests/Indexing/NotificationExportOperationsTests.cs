@@ -125,7 +125,7 @@ public class NotificationExportOperationsTests
             });
 
         await fixture.Exports.ApplyChangesAsync(
-            new ExportBatch([new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: null)]),
+            new ExportBatch([new ExportChange(key, ExportChangeImpact.RefreshWithDescendants)]),
             CancellationToken.None);
 
         Assert.Equal([500, 500, 1], sizes);

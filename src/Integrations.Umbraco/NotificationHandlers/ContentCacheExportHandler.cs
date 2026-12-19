@@ -76,6 +76,6 @@ internal sealed class ContentCacheExportHandler(
         ExportChangeImpact impact = types.HasFlag(TreeChangeTypes.RefreshBranch)
             ? ExportChangeImpact.RefreshWithDescendants
             : ExportChangeImpact.Refresh;
-        return new ExportChange(key, impact, Published: null);
+        return new ExportChange(key, impact);
     }
 }
