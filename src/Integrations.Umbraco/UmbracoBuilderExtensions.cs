@@ -2,6 +2,7 @@
 
 #pragma warning disable CS0618
 using System;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Relewise.Client.Extensions.DependencyInjection;
@@ -81,10 +82,21 @@ public static class UmbracoBuilderExtensions
         builder.Services.TryAddSingleton<IExportSystem>(services =>
             services.GetRequiredService<RelewiseUmbracoConfiguration>().ExportSystemConfiguration?.Resolve(services)
             ?? services.GetRequiredService<NotificationExportSystem>());
-        builder.AddNotificationHandler<ContentPublishedNotification, ContentExportNotificationHandler>();
-        builder.AddNotificationHandler<ContentUnpublishedNotification, ContentExportNotificationHandler>();
-        builder.AddNotificationHandler<ContentMovedNotification, ContentExportNotificationHandler>();
-        builder.AddNotificationHandler<ContentMovedToRecycleBinNotification, ContentExportNotificationHandler>();
+        if (builder.Config.GetValue<bool>(Constants.UseContentCacheNotifications))
+        {
+            if (!builder.Config.GetValue<bool>(Constants.DisableContentCacheExports))
+            {
+                builder.Services.TryAddSingleton<ContentCacheExportPolicy>();
+                builder.AddNotificationHandler<ContentCacheRefresherNotification, ContentCacheExportHandler>();
+            }
+        }
+        else
+        {
+            builder.AddNotificationHandler<ContentPublishedNotification, ContentExportNotificationHandler>();
+            builder.AddNotificationHandler<ContentUnpublishedNotification, ContentExportNotificationHandler>();
+            builder.AddNotificationHandler<ContentMovedNotification, ContentExportNotificationHandler>();
+            builder.AddNotificationHandler<ContentMovedToRecycleBinNotification, ContentExportNotificationHandler>();
+        }
 
         return builder;
     }

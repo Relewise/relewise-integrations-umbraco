@@ -156,6 +156,61 @@ consent policy. The default locator returns `User.Anonymous()` and creates no vi
 cookies. Search and automatic views share the request-scoped locator. See
 [identity and tracking](docs/search.md#identity-access-and-tracking).
 
+## Umbraco Cloud content transfers
+
+[Umbraco Deploy suppresses publish notifications on the receiving site](https://docs.umbraco.com/umbraco-deploy/extending/handling-cache-refresher-notifications).
+If you use Core's notification-based exports, add this setting to the receiving
+site's `appsettings.json` and restart the site.
+
+```json
+{
+    "Relewise": {
+        "Umbraco": {
+            "UseContentCacheNotifications": true
+        }
+    }
+}
+```
+
+This switches automatic exports to content cache refreshes for both transfers
+and normal edits. The setting defaults to false and does not change indexing
+through `ConfigureSearch()`.
+
+On a load-balanced site, set `UseContentCacheNotifications` to `true` on
+**all instances**. The integration checks Umbraco's server role. A single
+server or scheduling publisher exports refreshes. Subscribers skip them.
+During startup the integration waits up to two minutes for an unknown role
+to resolve. If it stays unknown, check the warning log and run **Export**
+on the publisher once the role is available.
+
+If you [load balance the backoffice](https://docs.umbraco.com/umbraco-cms/run-in-production/infrastructure-and-ops/server-setup/load-balancing/load-balancing-backoffice)
+and pin several instances to `SchedulingPublisher`, choose one to export
+refreshes. Set `Relewise:Umbraco:DisableContentCacheExports` to `true` on the
+other publishers. Keep the chosen instance running and receiving refreshes.
+This manual selection has no automatic failover. Permanent deletions still
+run on the editing server, which receives each deleted page's identity.
+
+Cache exports wait 150 ms at the start of a burst to combine pending changes
+for each page. Separate saves can still trigger exports. Consecutive single-page
+deletions can share a request in groups of up to 100. Branch refreshes
+and publication changes also refresh descendants so their URLs and visibility
+follow the parent. Other node refreshes update only that page. Changes that
+arrive after processing starts can trigger another export.
+
+Check the receiving site when removing pages. A transfer of the remaining
+content does not tell Relewise to remove a page still published on that site.
+Unpublish or remove it on the receiving site and verify the corresponding
+item in My Relewise.
+
+After restoring a branch from the recycle bin, check the published site as
+well as the editor. If children are still missing, republish the affected
+pages or force a branch republish after reviewing any pending drafts.
+Relewise follows the published cache and does not export draft values.
+
+Run **Export** once in the receiving site's Relewise dashboard to backfill missed
+changes. Transfer a page with a changed title and verify that the published title
+appears in the target Dataset without another manual export.
+
 ## Content IDs across environments
 
 Numeric Umbraco node IDs are the default Relewise IDs. Set

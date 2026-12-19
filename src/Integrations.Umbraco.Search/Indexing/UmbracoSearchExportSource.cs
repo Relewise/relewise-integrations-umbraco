@@ -85,6 +85,11 @@ internal sealed class UmbracoSearchExportSource(
         return ContentChange.Document(
             change.Id,
             impact,
-            change.Published ? ContentState.Published : ContentState.Draft);
+            change.Published switch
+            {
+                true => ContentState.Published,
+                false => ContentState.Draft,
+                null => throw new ArgumentException("Search requires a publication state.", nameof(change))
+            });
     }
 }

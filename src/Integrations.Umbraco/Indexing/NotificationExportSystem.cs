@@ -19,9 +19,10 @@ internal sealed class NotificationExportSystem : IExportSystem
         NotificationExportOperations operations,
         IBackgroundTaskQueue queue,
         IHostApplicationLifetime lifetime,
-        ILogger<EntityIndexingQueue> logger)
+        ILogger<EntityIndexingQueue> logger,
+        ContentCacheExportPolicy? cachePolicy = null)
     {
-        _queue = new EntityIndexingQueue(operations, queue, lifetime, logger);
+        _queue = new EntityIndexingQueue(operations, queue, lifetime, logger, cachePolicy);
     }
 
     public Task ExportAsync(

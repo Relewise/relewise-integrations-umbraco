@@ -30,12 +30,22 @@ internal static class EntityExportDelivery
             if (!(request.Synchronize && request.Delete) &&
                 (request.EntityType == typeof(Content) || request.EntityType == typeof(Product)))
             {
-                await MarkUnavailableAsync(
+                List<Trackable> updates = await AvailabilityUpdatesAsync(
                     clients.GetClient<IDataAccessor>(Constants.ClientNames.Integration),
-                    tracker,
                     request.EntityType,
                     request.Filters,
                     token);
+
+                // Send small availability patches with the administrative actions, in that order.
+                // Keep large reconciliation results separate instead of accumulating an entire rebuild.
+                if (actions.Count + updates.Count <= 500)
+                {
+                    actions.AddRange(updates);
+                }
+                else if (updates.Count > 0)
+                {
+                    await tracker.TrackAsync(updates, token);
+                }
             }
 
             if (request.Synchronize)
@@ -53,6 +63,17 @@ internal static class EntityExportDelivery
     public static async Task MarkUnavailableAsync(
         IDataAccessor reader,
         ITracker tracker,
+        Type type,
+        FilterCollection filters,
+        CancellationToken token)
+    {
+        List<Trackable> updates = await AvailabilityUpdatesAsync(reader, type, filters, token);
+        if (updates.Count > 0)
+            await tracker.TrackAsync(updates, token);
+    }
+
+    private static async Task<List<Trackable>> AvailabilityUpdatesAsync(
+        IDataAccessor reader,
         Type type,
         FilterCollection filters,
         CancellationToken token)
@@ -120,10 +141,7 @@ internal static class EntityExportDelivery
             }
         }
 
-        if (updates.Count > 0)
-        {
-            await tracker.TrackAsync(updates, token);
-        }
+        return updates;
     }
 
     public static Filter DataFilter(

@@ -5,6 +5,7 @@ using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.HostedServices;
+using Umbraco.Cms.Core.Sync;
 
 namespace Relewise.Integrations.Umbraco.Tests.Indexing;
 
@@ -39,7 +40,7 @@ public class EntityIndexingQueueTests
 
         stopping.Cancel();
 
-        var fixture = new Fixture(stopping.Token);
+        var fixture = new Fixture(token: stopping.Token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.Writer.RebuildAsync());
         Assert.Empty(fixture.Scheduled);
@@ -138,7 +139,7 @@ public class EntityIndexingQueueTests
     public async Task ShutdownCancelsAnExplicitWaitWithoutCancellingEarlierWorkThroughItsCaller()
     {
         using var stopping = new CancellationTokenSource();
-        var fixture = new Fixture(stopping.Token);
+        var fixture = new Fixture(token: stopping.Token);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         fixture.Operations.Setup(value =>
@@ -189,6 +190,38 @@ public class EntityIndexingQueueTests
             value => value.ExportAsync(It.IsAny<IEnumerable<Guid>>(), null, null, It.IsAny<CancellationToken>()),
             Times.Once);
         Assert.Single(fixture.Batches);
+    }
+
+    [Fact]
+    public async Task ConsecutiveBranchDeletionsAreBatchedWithoutCrossingAParentRefresh()
+    {
+        var roles = Mock.Of<IServerRoleAccessor>(value => value.CurrentServerRole == ServerRole.Single);
+        using var stopping = new CancellationTokenSource();
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles), stopping.Token);
+        var sizes = new List<int>();
+        fixture.Operations.Setup(value =>
+                value.DeleteAsync(It.IsAny<IEnumerable<DeletedEntity>>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<DeletedEntity>, CancellationToken>((items, _) =>
+            {
+                sizes.Add(items.Count());
+                fixture.Calls.Add("delete");
+            })
+            .Returns(Task.CompletedTask);
+
+        for (var i = 0; i < 503; i++)
+        {
+            var entity = new DeletedEntity(typeof(Product), $"page-{i}", Guid.NewGuid(), Synchronize: true);
+            fixture.Writer.EnqueueDeletion([entity], []);
+        }
+
+        fixture.Writer.EnqueueDeletion([], [Guid.NewGuid()]);
+        var last = new DeletedEntity(typeof(Product), "last", Guid.NewGuid(), Synchronize: true);
+        fixture.Writer.EnqueueDeletion([last], []);
+        await fixture.Writer.RebuildAsync(permanentlyDelete: false);
+        await stopping.CancelAsync();
+
+        Assert.Equal([100, 100, 100, 100, 100, 3, 0, 1], sizes);
+        Assert.Equal(["delete", "export", "delete", "rebuild"], fixture.Calls.TakeLast(4));
     }
 
     [Fact]
@@ -288,6 +321,42 @@ public class EntityIndexingQueueTests
         Assert.Single(fixture.Scheduled);
         await fixture.DrainAsync();
         Assert.Equal(100, Assert.Single(fixture.Batches).Length);
+    }
+
+    [Fact]
+    public async Task PendingChangesPreserveBranchImpactAndLatestStateAcrossBatches()
+    {
+        var fixture = new Fixture();
+        var key = Guid.NewGuid();
+        fixture.Writer.EnqueueChanges([Refresh(key)]);
+        fixture.Writer.EnqueueChanges(Enumerable.Range(0, 100).Select(_ => Refresh(Guid.NewGuid())));
+        fixture.Writer.EnqueueChanges(
+            [new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: true)]);
+        fixture.Writer.EnqueueChanges([Refresh(key) with { Published = false }]);
+
+        await fixture.DrainAsync();
+
+        Assert.Equal([100, 1], fixture.Batches.Select(batch => batch.Length));
+        ExportChange change = Assert.Single(fixture.Batches.SelectMany(batch => batch), item => item.Id == key);
+        Assert.Equal(ExportChangeImpact.RefreshWithDescendants, change.Impact);
+        Assert.False(change.Published);
+    }
+
+    [Fact]
+    public async Task LaterChangesToTheSameKeyAreNotLostAfterProcessingStarts()
+    {
+        var fixture = new Fixture();
+        var key = Guid.NewGuid();
+        fixture.Writer.EnqueueChanges([Refresh(key), Refresh(key)]);
+        fixture.Scheduled.Enqueue(_ =>
+        {
+            fixture.Writer.EnqueueChanges([Refresh(key)]);
+            return Task.CompletedTask;
+        });
+
+        await fixture.DrainAsync();
+
+        Assert.Equal([1, 1], fixture.Batches.Select(batch => batch.Length));
     }
 
     [Fact]
@@ -508,6 +577,43 @@ public class EntityIndexingQueueTests
         Assert.Empty(fixture.Scheduled);
     }
 
+    [Theory]
+    [InlineData(ServerRole.Single, true)]
+    [InlineData(ServerRole.SchedulingPublisher, true)]
+    [InlineData(ServerRole.Subscriber, false)]
+    public async Task StartupRefreshesUseTheElectedRoleAndPreserveBranchScope(ServerRole role, bool owner)
+    {
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Unknown);
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object));
+        var scheduled = new TaskCompletionSource<Func<CancellationToken, Task>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Queue.Setup(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()))
+            .Callback<Func<CancellationToken, Task>>(scheduled.SetResult);
+
+        var key = Guid.NewGuid();
+        var branch = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: null);
+        fixture.Writer.EnqueueChanges([branch]);
+        fixture.Writer.EnqueueChanges([new ExportChange(key, ExportChangeImpact.Refresh, Published: null)]);
+        Assert.False(scheduled.Task.IsCompleted);
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(role);
+        Func<CancellationToken, Task> flush = await scheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await flush(CancellationToken.None);
+
+        if (owner)
+        {
+            Assert.Equal(branch, Assert.Single(Assert.Single(fixture.Batches)));
+        }
+        else
+        {
+            Assert.Empty(fixture.Batches);
+        }
+
+        fixture.Queue.Verify(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()),
+            Times.Once);
+    }
+
     private static ExportChange Refresh(Guid key)
     {
         return new ExportChange(key, ExportChangeImpact.Refresh, true);
@@ -523,7 +629,7 @@ public class EntityIndexingQueueTests
         public List<ExportChange[]> Batches { get; } = [];
         public EntityIndexingQueue Writer { get; }
 
-        public Fixture(CancellationToken token = default)
+        public Fixture(ContentCacheExportPolicy? policy = null, CancellationToken token = default)
         {
             Mock<IBackgroundTaskQueue> queue = Queue;
 
@@ -555,7 +661,7 @@ public class EntityIndexingQueueTests
             var lifetime = new Mock<IHostApplicationLifetime>();
 
             lifetime.SetupGet(value => value.ApplicationStopping).Returns(token);
-            Writer = new EntityIndexingQueue(Operations.Object, queue.Object, lifetime.Object, Logger.Object);
+            Writer = new EntityIndexingQueue(Operations.Object, queue.Object, lifetime.Object, Logger.Object, policy);
         }
 
         public async Task DrainAsync()

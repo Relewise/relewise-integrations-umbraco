@@ -51,6 +51,9 @@ public class EntityExportDeliveryTests
         bool read = !synchronize || !delete;
         Assert.Equal(read ? 1 : 0, reader.Invocations.Count);
         Assert.Equal((read ? 1 : 0) + (synchronize ? 1 : 0), sent.Count);
+        tracker.Verify(value => value.TrackAsync(It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+
         if (read)
         {
             Dictionary<string, DataValue?>? data = product

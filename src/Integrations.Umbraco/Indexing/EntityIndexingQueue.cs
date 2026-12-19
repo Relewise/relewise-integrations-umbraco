@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.HostedServices;
+using Umbraco.Cms.Core.Sync;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
@@ -16,13 +17,15 @@ internal sealed class EntityIndexingQueue(
     IEntityIndexingOperations indexing,
     IBackgroundTaskQueue queue,
     IHostApplicationLifetime lifetime,
-    ILogger<EntityIndexingQueue> logger)
+    ILogger<EntityIndexingQueue> logger,
+    ContentCacheExportPolicy? cachePolicy = null)
 {
     private const int BatchSize = 100;
     private readonly Lock _sync = new();
     private readonly Queue<Work> _pending = new();
     private readonly SemaphoreSlim _processing = new(1, 1);
     private readonly AsyncLocal<Execution?> _execution = new();
+    private PendingChanges? _tail;
     private bool _flushQueued;
 
     public Task ApplyChangesAsync(IEnumerable<ExportChange> changes, CancellationToken token)
@@ -44,17 +47,23 @@ internal sealed class EntityIndexingQueue(
 
     public void EnqueueChanges(IEnumerable<ExportChange> changes)
     {
-        ExportChange[][] batches = [.. changes.Chunk(BatchSize)];
+        ExportChange[] snapshot = [.. changes];
+        if (snapshot.Length == 0)
+            return;
 
         lock (_sync)
         {
-            foreach (ExportChange[] batch in batches)
+            if (_tail == null)
             {
-                _pending.Enqueue(new Changes(batch));
+                _tail = new PendingChanges();
+                _pending.Enqueue(_tail);
             }
+
+            foreach (ExportChange change in snapshot)
+                _tail.Add(change);
         }
 
-        ScheduleFlush();
+        ScheduleFlush(allowBatching: true);
     }
 
     public void EnqueueDeletion(DeletedEntity[] entities, Guid[] parents)
@@ -63,10 +72,11 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
+            _tail = null;
             _pending.Enqueue(snapshot);
         }
 
-        ScheduleFlush();
+        ScheduleFlush(allowBatching: parents.Length == 0);
     }
 
     public Task ExportAsync(
@@ -104,6 +114,7 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
+            _tail = null;
             _pending.Enqueue(boundary);
         }
 
@@ -141,7 +152,7 @@ internal sealed class EntityIndexingQueue(
     }
 
     // There is at most one outstanding flush in Umbraco's queue. Do not invoke the queue under _sync.
-    private void ScheduleFlush()
+    private void ScheduleFlush(bool allowBatching = false)
     {
         lock (_sync)
         {
@@ -151,6 +162,13 @@ internal sealed class EntityIndexingQueue(
             }
 
             _flushQueued = true;
+        }
+
+        if (allowBatching && cachePolicy != null)
+        {
+            // Wait before scheduling so the shared Umbraco worker stays available.
+            _ = ScheduleCacheFlushAsync(cachePolicy);
+            return;
         }
 
         try
@@ -165,6 +183,29 @@ internal sealed class EntityIndexingQueue(
             }
 
             throw;
+        }
+    }
+
+    private async Task ScheduleCacheFlushAsync(ContentCacheExportPolicy policy)
+    {
+        CancellationToken token = lifetime.ApplicationStopping;
+        try
+        {
+            await policy.WaitForBatchAsync(token).ConfigureAwait(false);
+            queue.QueueBackgroundWorkItem(FlushAsync);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Umbraco is stopping.
+        }
+        catch (Exception error)
+        {
+            lock (_sync)
+            {
+                _flushQueued = false;
+            }
+
+            logger.LogError(error, "Could not queue the pending Relewise cache exports.");
         }
     }
 
@@ -210,27 +251,41 @@ internal sealed class EntityIndexingQueue(
     {
         lock (_sync)
         {
-            if (!_pending.TryDequeue(out Work? work))
-            {
+            if (!_pending.TryPeek(out Work? work))
                 return null;
-            }
 
-            if (work is not Changes first)
-            {
-                return work;
-            }
+            if (work is Deletion { Parents.Length: 0 } && cachePolicy != null)
+                return TakeDeletionBatch();
 
-            var combined = new List<ExportChange>(first.Items);
+            if (work is not PendingChanges pending)
+                return _pending.Dequeue();
 
-            while (_pending.TryPeek(out Work? next) && next is Changes changes &&
-                   combined.Count + changes.Items.Length <= BatchSize)
+            Changes batch = pending.TakeBatch();
+            if (pending.IsEmpty)
             {
                 _pending.Dequeue();
-                combined.AddRange(changes.Items);
+                if (ReferenceEquals(pending, _tail))
+                    _tail = null;
             }
 
-            return new Changes([.. combined]);
+            return batch;
         }
+    }
+
+    // Umbraco can notify once per deleted child. Never cross a parent refresh or an explicit operation.
+    private Deletion TakeDeletionBatch()
+    {
+        var first = (Deletion)_pending.Dequeue();
+        List<DeletedEntity>? combined = null;
+        while (_pending.TryPeek(out Work? work) && work is Deletion { Parents.Length: 0 } next &&
+               (combined?.Count ?? first.Entities.Length) + next.Entities.Length <= BatchSize)
+        {
+            combined ??= [.. first.Entities];
+            combined.AddRange(next.Entities);
+            _pending.Dequeue();
+        }
+
+        return combined == null ? first : new Deletion([.. combined], []);
     }
 
     private async Task ProcessAsync(
@@ -249,7 +304,20 @@ internal sealed class EntityIndexingQueue(
             switch (work)
             {
                 case Changes changes:
-                    await indexing.ApplyChangesAsync(changes.Items, token);
+                    // Recheck ownership after startup or a role change. Explicit exports and local
+                    // deletion notifications do not depend on distributed cache ownership.
+                    ServerRole role = cachePolicy?.Role ?? ServerRole.Single;
+                    if (role is ServerRole.Single or ServerRole.SchedulingPublisher)
+                    {
+                        await indexing.ApplyChangesAsync(changes.Items, token);
+                    }
+                    else if (role == ServerRole.Unknown)
+                    {
+                        logger.LogWarning(
+                            "Umbraco has no server role. Run a Relewise export after the role is resolved " +
+                            "to reconcile skipped cache changes.");
+                    }
+
                     break;
                 case Deletion deletion:
                     await indexing.DeleteAsync(deletion.Entities, token);
@@ -316,6 +384,43 @@ internal sealed class EntityIndexingQueue(
     }
 
     private abstract record Work;
+
+    // Coalesce only work still waiting between two deletion or explicit export boundaries.
+    private sealed record PendingChanges : Work
+    {
+        private readonly Queue<Guid> _order = new();
+        private readonly Dictionary<Guid, ExportChange> _changes = new();
+
+        public bool IsEmpty => _order.Count == 0;
+
+        public void Add(ExportChange change)
+        {
+            if (_changes.TryAdd(change.Id, change))
+            {
+                _order.Enqueue(change.Id);
+                return;
+            }
+
+            ExportChange previous = _changes[change.Id];
+            if (change.Impact == ExportChangeImpact.Refresh && previous.Impact != ExportChangeImpact.Refresh)
+                change = change with { Impact = ExportChangeImpact.RefreshWithDescendants };
+
+            _changes[change.Id] = change;
+        }
+
+        public Changes TakeBatch()
+        {
+            var items = new ExportChange[Math.Min(BatchSize, _order.Count)];
+            for (var i = 0; i < items.Length; i++)
+            {
+                Guid key = _order.Dequeue();
+                items[i] = _changes[key];
+                _changes.Remove(key);
+            }
+
+            return new Changes(items);
+        }
+    }
 
     private sealed record Changes(ExportChange[] Items) : Work;
 
