@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
 using Relewise.Client.Extensions;
@@ -19,8 +21,9 @@ public class IntegrationTransportTests
     {
         var services = new ServiceCollection();
         var builder = new UmbracoSearchTestBuilder(services);
+        services.AddSingleton(builder.Config);
         if (disable)
-            builder.Config["Relewise:Umbraco:DisableIntegrationRetries"] = "true";
+            builder.Config["Relewise:Umbraco:IntegrationRetries:MaxRetryAttempts"] = "0";
 
         builder.AddRelewise();
         services.AddRelewise(options =>
@@ -40,6 +43,42 @@ public class IntegrationTransportTests
     }
 
     [Theory]
+    [InlineData(429, 2)]
+    [InlineData(408, 1)]
+    [InlineData(503, 1)]
+    public async Task BuilderOverridesOnlyTheSelectedConfigurationSetting(int status, int expected)
+    {
+        var services = new ServiceCollection();
+        var builder = new UmbracoSearchTestBuilder(services);
+        services.AddSingleton(builder.Config);
+        builder.Config["Relewise:Umbraco:IntegrationRetries:MaxRetryAttempts"] = "1";
+        builder.Config["Relewise:Umbraco:IntegrationRetries:RateLimitOnly"] = "false";
+        builder.AddRelewise(options => options.IntegrationRetries.RateLimitOnly = true);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IntegrationRetryOptions retries = provider.GetRequiredService<IOptions<IntegrationRetryOptions>>().Value;
+        var handler = new Responses((HttpStatusCode)status);
+        using HttpClient client = IntegrationTransport.CreateClient(handler, retries);
+        using var content = new StringContent("payload");
+        using HttpResponseMessage response = await client.PostAsync("https://localhost/", content);
+        Assert.Equal(status, (int)response.StatusCode);
+        Assert.Equal(Enumerable.Repeat("payload", expected), handler.Bodies);
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("2147483647")]
+    public async Task StartupRejectsInvalidRetryCounts(string value)
+    {
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(settings: null);
+        builder.Configuration["Relewise:Umbraco:IntegrationRetries:MaxRetryAttempts"] = value;
+        new UmbracoSearchTestBuilder(builder.Services).AddRelewise();
+
+        using IHost host = builder.Build();
+        await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+    }
+
+    [Theory]
     [InlineData(408, 3)]
     [InlineData(429, 3)]
     [InlineData(503, 3)]
@@ -50,7 +89,7 @@ public class IntegrationTransportTests
     public async Task PostRetriesAreBoundedAndExcludePermanentFailures(int status, int expected)
     {
         var handler = new Responses((HttpStatusCode)status);
-        using HttpClient client = IntegrationTransport.CreateClient(handler);
+        using HttpClient client = IntegrationTransport.CreateClient(handler, new IntegrationRetryOptions());
         using var content = new StringContent("payload");
         using HttpResponseMessage response = await client.PostAsync("https://localhost/", content);
         Assert.Equal(status, (int)response.StatusCode);
@@ -61,7 +100,7 @@ public class IntegrationTransportTests
     public async Task SdkResendsTheSameSerializedDeletionAfterRejection()
     {
         var handler = new Responses(HttpStatusCode.TooManyRequests, HttpStatusCode.OK);
-        using HttpClient client = IntegrationTransport.CreateClient(handler);
+        using HttpClient client = IntegrationTransport.CreateClient(handler, new IntegrationRetryOptions());
         var tracker = new Tracker(Guid.NewGuid(), "test", "https://localhost/") { OverriddenHttpClient = client };
         Trackable[] items = [EntityExportDelivery.DeleteIdentity(typeof(Product), "product")];
 
@@ -76,7 +115,7 @@ public class IntegrationTransportTests
     public async Task OnlyTheFailedRequestIsRepeated()
     {
         var handler = new Responses(HttpStatusCode.OK, HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
-        using HttpClient client = IntegrationTransport.CreateClient(handler);
+        using HttpClient client = IntegrationTransport.CreateClient(handler, new IntegrationRetryOptions());
         foreach (string body in new[] { "update", "delete" })
         {
             using var content = new StringContent(body);
@@ -91,7 +130,7 @@ public class IntegrationTransportTests
     public async Task CancellationInterruptsRetryAfter()
     {
         var handler = new Responses(HttpStatusCode.TooManyRequests) { Delay = TimeSpan.FromMinutes(1) };
-        using HttpClient client = IntegrationTransport.CreateClient(handler);
+        using HttpClient client = IntegrationTransport.CreateClient(handler, new IntegrationRetryOptions());
         using var content = new StringContent("payload");
         using var cancellation = new CancellationTokenSource();
         Task<HttpResponseMessage> request = client.PostAsync("https://localhost/", content, cancellation.Token);

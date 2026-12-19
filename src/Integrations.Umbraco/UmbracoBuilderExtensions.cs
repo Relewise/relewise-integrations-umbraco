@@ -49,8 +49,17 @@ public static class UmbracoBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
 
-        if (!builder.Config.GetValue<bool>(Constants.DisableIntegrationRetries))
-            builder.Services.TryAddSingleton<IntegrationTransport>();
+        builder.Services.AddOptions<IntegrationRetryOptions>()
+            .Configure<RelewiseUmbracoConfiguration>((options, configuration) =>
+            {
+                options.MaxRetryAttempts = configuration.IntegrationRetries.MaxRetryAttempts;
+                options.RateLimitOnly = configuration.IntegrationRetries.RateLimitOnly;
+            })
+            .Validate(
+                options => options.MaxRetryAttempts is >= 0 and < int.MaxValue,
+                "MaxRetryAttempts must be a non-negative, finite retry count below Int32.MaxValue.")
+            .ValidateOnStart();
+        builder.Services.TryAddSingleton<IntegrationTransport>();
 
         builder.Services.AddRelewise(options =>
         {
