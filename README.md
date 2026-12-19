@@ -173,12 +173,26 @@ site's `appsettings.json` and restart the site.
 ```
 
 This switches automatic exports to content cache refreshes for both transfers
-and normal edits. Other cache updates can also trigger exports. In a multi-server
-environment, enable this on only one instance that receives the refreshes to
-avoid duplicate exports. The setting defaults to false and has no effect on
-indexing through `ConfigureSearch()`.
+and normal edits. The setting defaults to false and does not change indexing
+through `ConfigureSearch()`.
 
-The integration combines pending changes for each page. Branch refreshes
+On a load-balanced site, set `UseContentCacheNotifications` to `true` on
+**all instances**. The integration checks Umbraco's server role. A single
+server or scheduling publisher exports refreshes. Subscribers skip them.
+During startup the integration waits up to two minutes for an unknown role
+to resolve. If it stays unknown, check the warning log and run **Export**
+on the publisher once the role is available.
+
+If you [load balance the backoffice](https://docs.umbraco.com/umbraco-cms/run-in-production/infrastructure-and-ops/server-setup/load-balancing/load-balancing-backoffice)
+and pin several instances to `SchedulingPublisher`, choose one to export
+refreshes. Set `Relewise:Umbraco:DisableContentCacheExports` to `true` on the
+other publishers. Keep the chosen instance running and receiving refreshes.
+This manual selection has no automatic failover. Permanent deletions still
+run on the editing server, which receives each deleted page's identity.
+
+Cache exports wait 150 ms at the start of a burst to combine pending changes
+for each page. Separate saves can still trigger exports. Consecutive single-page
+deletions can share a request in groups of up to 100. Branch refreshes
 and publication changes also refresh descendants so their URLs and visibility
 follow the parent. Other node refreshes update only that page. Changes that
 arrive after processing starts can trigger another export.

@@ -84,7 +84,11 @@ public static class UmbracoBuilderExtensions
             ?? services.GetRequiredService<NotificationExportSystem>());
         if (builder.Config.GetValue<bool>(Constants.UseContentCacheNotifications))
         {
-            builder.AddNotificationHandler<ContentCacheRefresherNotification, ContentCacheExportHandler>();
+            if (!builder.Config.GetValue<bool>(Constants.DisableContentCacheExports))
+            {
+                builder.Services.TryAddSingleton<ContentCacheExportPolicy>();
+                builder.AddNotificationHandler<ContentCacheRefresherNotification, ContentCacheExportHandler>();
+            }
         }
         else
         {

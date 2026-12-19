@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.HostedServices;
+using Umbraco.Cms.Core.Sync;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
@@ -16,7 +17,8 @@ internal sealed class EntityIndexingQueue(
     IEntityIndexingOperations indexing,
     IBackgroundTaskQueue queue,
     IHostApplicationLifetime lifetime,
-    ILogger<EntityIndexingQueue> logger)
+    ILogger<EntityIndexingQueue> logger,
+    ContentCacheExportPolicy? cachePolicy = null)
 {
     private const int BatchSize = 100;
     private readonly Lock _sync = new();
@@ -61,7 +63,7 @@ internal sealed class EntityIndexingQueue(
                 _tail.Add(change);
         }
 
-        ScheduleFlush();
+        ScheduleFlush(allowBatching: true);
     }
 
     public void EnqueueDeletion(DeletedEntity[] entities, Guid[] parents)
@@ -74,7 +76,7 @@ internal sealed class EntityIndexingQueue(
             _pending.Enqueue(snapshot);
         }
 
-        ScheduleFlush();
+        ScheduleFlush(allowBatching: parents.Length == 0);
     }
 
     public Task ExportAsync(
@@ -150,7 +152,7 @@ internal sealed class EntityIndexingQueue(
     }
 
     // There is at most one outstanding flush in Umbraco's queue. Do not invoke the queue under _sync.
-    private void ScheduleFlush()
+    private void ScheduleFlush(bool allowBatching = false)
     {
         lock (_sync)
         {
@@ -160,6 +162,13 @@ internal sealed class EntityIndexingQueue(
             }
 
             _flushQueued = true;
+        }
+
+        if (allowBatching && cachePolicy != null)
+        {
+            // Wait before scheduling so the shared Umbraco worker stays available.
+            _ = ScheduleCacheFlushAsync(cachePolicy);
+            return;
         }
 
         try
@@ -174,6 +183,29 @@ internal sealed class EntityIndexingQueue(
             }
 
             throw;
+        }
+    }
+
+    private async Task ScheduleCacheFlushAsync(ContentCacheExportPolicy policy)
+    {
+        CancellationToken token = lifetime.ApplicationStopping;
+        try
+        {
+            await policy.WaitForBatchAsync(token).ConfigureAwait(false);
+            queue.QueueBackgroundWorkItem(FlushAsync);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Umbraco is stopping.
+        }
+        catch (Exception error)
+        {
+            lock (_sync)
+            {
+                _flushQueued = false;
+            }
+
+            logger.LogError(error, "Could not queue the pending Relewise cache exports.");
         }
     }
 
@@ -222,6 +254,9 @@ internal sealed class EntityIndexingQueue(
             if (!_pending.TryPeek(out Work? work))
                 return null;
 
+            if (work is Deletion { Parents.Length: 0 } && cachePolicy != null)
+                return TakeDeletionBatch();
+
             if (work is not PendingChanges pending)
                 return _pending.Dequeue();
 
@@ -235,6 +270,22 @@ internal sealed class EntityIndexingQueue(
 
             return batch;
         }
+    }
+
+    // Umbraco can notify once per deleted child. Never cross a parent refresh or an explicit operation.
+    private Deletion TakeDeletionBatch()
+    {
+        var first = (Deletion)_pending.Dequeue();
+        List<DeletedEntity>? combined = null;
+        while (_pending.TryPeek(out Work? work) && work is Deletion { Parents.Length: 0 } next &&
+               (combined?.Count ?? first.Entities.Length) + next.Entities.Length <= BatchSize)
+        {
+            combined ??= [.. first.Entities];
+            combined.AddRange(next.Entities);
+            _pending.Dequeue();
+        }
+
+        return combined == null ? first : new Deletion([.. combined], []);
     }
 
     private async Task ProcessAsync(
@@ -253,7 +304,20 @@ internal sealed class EntityIndexingQueue(
             switch (work)
             {
                 case Changes changes:
-                    await indexing.ApplyChangesAsync(changes.Items, token);
+                    // Recheck ownership after startup or a role change. Explicit exports and local
+                    // deletion notifications do not depend on distributed cache ownership.
+                    ServerRole role = cachePolicy?.Role ?? ServerRole.Single;
+                    if (role is ServerRole.Single or ServerRole.SchedulingPublisher)
+                    {
+                        await indexing.ApplyChangesAsync(changes.Items, token);
+                    }
+                    else if (role == ServerRole.Unknown)
+                    {
+                        logger.LogWarning(
+                            "Umbraco has no server role. Run a Relewise export after the role is resolved " +
+                            "to reconcile skipped cache changes.");
+                    }
+
                     break;
                 case Deletion deletion:
                     await indexing.DeleteAsync(deletion.Entities, token);

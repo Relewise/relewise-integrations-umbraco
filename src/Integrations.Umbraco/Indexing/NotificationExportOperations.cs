@@ -187,12 +187,7 @@ internal sealed class NotificationExportOperations(
             {
                 (Guid[] Keys, bool Delete)[] removals = rebuild
                     ? [(Keys: unavailable, Delete: permanentlyDelete)]
-                    :
-                    [
-                        .. unavailable.GroupBy(key => services.GetRequiredService<IContentService>()
-                                .GetById(key) == null)
-                            .Select(group => (Keys: group.ToArray(), Delete: group.Key))
-                    ];
+                    : ResolveRemovals(services.GetRequiredService<IContentService>(), unavailable, token);
 
                 await EntityExportDelivery.ReconcileAsync(
                     clients,
@@ -235,13 +230,23 @@ internal sealed class NotificationExportOperations(
         foreach (ExportChange change in changes ?? [])
         {
             keys.Add(change.Id);
-            if (change.Impact != ExportChangeImpact.Refresh && contentService.GetById(change.Id) is { } editable)
+            if (change.Impact == ExportChangeImpact.Refresh)
+                continue;
+
+            token.ThrowIfCancellationRequested();
+            if (navigation.TryGetDescendantsKeys(change.Id, out IEnumerable<Guid> descendants))
             {
+                keys.UnionWith(descendants);
+            }
+            else if (contentService.GetById(change.Id) is { } editable)
+            {
+                // Recycled branches can disappear from navigation before we receive the refresh.
                 IncludeDescendants(contentService, editable.Id, keys, token);
             }
         }
 
-        foreach (Guid key in keys.ToArray())
+        bool hasVariants = configuration.Mappings.HasEntityType(typeof(ProductVariant));
+        foreach (Guid key in hasVariants ? keys.ToArray() : Array.Empty<Guid>())
         {
             IPublishedContent? node = context.Content?.GetById(key);
             if (node != null && configuration.Mappings.TryGetMapping(
@@ -260,7 +265,7 @@ internal sealed class NotificationExportOperations(
                     keys.Add(parent.Key);
                 }
             }
-            else if (node == null && services.GetRequiredService<IContentService>().GetById(key) is { } editable &&
+            else if (node == null && contentService.GetById(key) is { } editable &&
                      configuration.Mappings.TryGetMapping(editable.ContentType.Alias, out MappingDefinition? removed) &&
                      removed.EntityType == typeof(ProductVariant) && context.Content?.GetById(editable.ParentId) is
                      { } parent)
@@ -316,6 +321,26 @@ internal sealed class NotificationExportOperations(
         }
 
         return (batch, variants);
+    }
+
+    private static (Guid[] Keys, bool Delete)[] ResolveRemovals(
+        IContentService content,
+        Guid[] unavailable,
+        CancellationToken token)
+    {
+        if (unavailable.Length == 1)
+            return [(unavailable, content.GetById(unavailable[0]) == null)];
+
+        var existing = new HashSet<Guid>();
+        foreach (Guid[] batch in unavailable.Chunk(500))
+        {
+            token.ThrowIfCancellationRequested();
+            existing.UnionWith(content.GetByIds(batch).Select(item => item.Key));
+        }
+
+        return unavailable.GroupBy(key => !existing.Contains(key))
+            .Select(group => (group.ToArray(), group.Key))
+            .ToArray();
     }
 
     private static void IncludeDescendants(
