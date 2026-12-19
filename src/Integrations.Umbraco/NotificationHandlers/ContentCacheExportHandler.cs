@@ -12,7 +12,10 @@ using Umbraco.Cms.Core.Sync;
 
 namespace Relewise.Integrations.Umbraco.NotificationHandlers;
 
-internal sealed class ContentCacheExportHandler(IExportSystem exports, IContentService documents)
+internal sealed class ContentCacheExportHandler(
+    IExportSystem exports,
+    IContentService documents,
+    IServerRoleAccessor roles)
     : INotificationHandler<ContentCacheRefresherNotification>
 {
     public void Handle(ContentCacheRefresherNotification notification)
@@ -28,17 +31,27 @@ internal sealed class ContentCacheExportHandler(IExportSystem exports, IContentS
             if (item.Blueprint)
                 continue;
 
-            // Permanent removals cannot be looked up by numeric ID after commit.
+            // The editing server gets ContentDeletedNotification for each deleted page, including children.
+            // Subscribers receive only the cache payload.
             if (item.ChangeTypes.HasFlag(TreeChangeTypes.Remove) && item.Key is { } key && key != Guid.Empty)
             {
-                changes.Add(new ExportChange(key, ExportChangeImpact.Remove, Published: false));
+                if (roles.CurrentServerRole == ServerRole.Subscriber)
+                    changes.Add(new ExportChange(key, ExportChangeImpact.Remove, Published: false));
+
                 continue;
             }
 
             const TreeChangeTypes relevant = TreeChangeTypes.RefreshNode | TreeChangeTypes.RefreshBranch |
                                              TreeChangeTypes.Remove;
             if (item.Id > 0 && (item.ChangeTypes & relevant) != 0)
-                refreshes[item.Id] = refreshes.GetValueOrDefault(item.Id) | item.ChangeTypes;
+            {
+                TreeChangeTypes types = refreshes.GetValueOrDefault(item.Id) | item.ChangeTypes;
+                // Publishing a new URL segment or removing a language affects the path below this page.
+                if (item.PublishedCultures?.Any() == true || item.UnpublishedCultures?.Any() == true)
+                    types |= TreeChangeTypes.RefreshBranch;
+
+                refreshes[item.Id] = types;
+            }
         }
 
         foreach (int[] batch in refreshes.Keys.Chunk(500))

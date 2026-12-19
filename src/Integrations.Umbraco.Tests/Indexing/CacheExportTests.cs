@@ -39,6 +39,7 @@ public class CacheExportTests
             .Returns([content.Object]);
         services.AddSingleton(exports.Object);
         services.AddSingleton(documents.Object);
+        services.AddSingleton(Mock.Of<IServerRoleAccessor>());
 
         using ServiceProvider provider = services.BuildServiceProvider();
         Payload[] payload =
@@ -88,13 +89,13 @@ public class CacheExportTests
     }
 
     [Fact]
-    public void RemovedDocumentUsesPayloadKeyAfterDeletion()
+    public void SubscriberUsesPayloadKeyAfterDeletion()
     {
         var key = Guid.NewGuid();
         var documents = new Mock<IContentService>(MockBehavior.Strict);
 
         ExportChange change = Assert.Single(Dispatch(documents.Object,
-            [new Payload { Id = 42, Key = key, ChangeTypes = TreeChangeTypes.Remove }]));
+            [new Payload { Id = 42, Key = key, ChangeTypes = TreeChangeTypes.Remove }], ServerRole.Subscriber));
 
         Assert.Equal(new ExportChange(key, ExportChangeImpact.Remove, Published: false), change);
     }
@@ -138,14 +139,56 @@ public class CacheExportTests
         Assert.Equal([500, 500, 1], sizes);
     }
 
-    private static List<ExportChange> Dispatch(IContentService documents, Payload[] payload)
+    [Theory]
+    [InlineData(ServerRole.Single)]
+    [InlineData(ServerRole.SchedulingPublisher)]
+    [InlineData(ServerRole.Unknown)]
+    public void LocalRemovalIsHandledByTheDeletionNotificationOnly(ServerRole role)
+    {
+        var documents = new Mock<IContentService>(MockBehavior.Strict);
+        var removal = new Payload { Id = 42, Key = Guid.NewGuid(), ChangeTypes = TreeChangeTypes.Remove };
+
+        Assert.Empty(Dispatch(documents.Object, [removal], role));
+    }
+
+    [Theory]
+    [InlineData("*", true)]
+    [InlineData("da-DK", true)]
+    [InlineData("da-DK", false)]
+    public void PublicationChangesRefreshDescendantPaths(string culture, bool publish)
+    {
+        var key = Guid.NewGuid();
+        var documents = new Mock<IContentService>();
+        var item = Mock.Of<IContent>(c => c.Id == 42 && c.Key == key && c.Published);
+        documents.Setup(service => service.GetByIds(It.IsAny<IEnumerable<int>>())).Returns([item]);
+
+        ExportChange change = Assert.Single(Dispatch(documents.Object,
+        [
+            new Payload
+            {
+                Id = 42,
+                ChangeTypes = TreeChangeTypes.RefreshNode,
+                PublishedCultures = publish ? [culture] : [],
+                UnpublishedCultures = publish ? [] : [culture]
+            },
+            new Payload { Id = 42, ChangeTypes = TreeChangeTypes.RefreshNode }
+        ]));
+
+        Assert.Equal(new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: true), change);
+    }
+
+    private static List<ExportChange> Dispatch(
+        IContentService documents,
+        Payload[] payload,
+        ServerRole role = ServerRole.Single)
     {
         var received = new List<ExportChange>();
         var exports = new Mock<IExportSystem>();
         exports.SetupGet(system => system.UsesContentNotifications).Returns(true);
         exports.Setup(system => system.EnqueueChanges(It.IsAny<IEnumerable<ExportChange>>()))
             .Callback<IEnumerable<ExportChange>>(received.AddRange);
-        var handler = new ContentCacheExportHandler(exports.Object, documents);
+        var handler = new ContentCacheExportHandler(exports.Object, documents,
+            Mock.Of<IServerRoleAccessor>(accessor => accessor.CurrentServerRole == role));
 
         handler.Handle(new ContentCacheRefresherNotification(payload, MessageType.RefreshByPayload));
         return received;
