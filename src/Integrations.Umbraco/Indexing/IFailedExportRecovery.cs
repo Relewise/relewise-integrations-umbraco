@@ -10,7 +10,8 @@ public interface IFailedExportRecovery
 {
     /// <summary>
     /// Rechecks the affected Umbraco nodes and sends the current state in queue order.
-    /// Completed batches are removed. A failure leaves unfinished work available for another call.
+    /// Independent batches continue after failures. Completed batches are removed and failed work
+    /// stays pending. Multiple failures are reported together in an aggregate exception.
     /// </summary>
     Task RetryAsync(CancellationToken token = default);
 }

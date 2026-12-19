@@ -3,13 +3,12 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Relewise.Client.DataTypes;
-using Relewise.Integrations.Umbraco.NotificationHandlers;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
 internal interface IEntityIndexingOperations
 {
-    Task ApplyChangesAsync(ExportChange[] changes, CancellationToken token);
+    Task ApplyChangesAsync(ExportBatch batch, CancellationToken token);
 
     Task ExportAsync(
         IEnumerable<Guid> keys,
@@ -18,5 +17,5 @@ internal interface IEntityIndexingOperations
         CancellationToken token = default);
 
     Task RebuildAsync(bool permanentlyDelete = false, CancellationToken token = default);
-    Task DeleteAsync(IEnumerable<DeletedEntity> deleted, CancellationToken token);
+    Task DeleteAsync(DeletionBatch batch, CancellationToken token);
 }

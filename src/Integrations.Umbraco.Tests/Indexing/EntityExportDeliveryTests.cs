@@ -1,4 +1,5 @@
 using Moq;
+using Newtonsoft.Json;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
 using Relewise.Client.Extensions;
@@ -7,12 +8,51 @@ using Relewise.Client.Requests.Filters;
 using Relewise.Client.Requests.Queries;
 using Relewise.Client.Responses;
 using Relewise.Integrations.Umbraco.Indexing;
+using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Content = Relewise.Client.DataTypes.Content;
 
 namespace Relewise.Integrations.Umbraco.Tests.Indexing;
 
 public class EntityExportDeliveryTests
 {
+    [Theory]
+    [InlineData(typeof(Content))]
+    [InlineData(typeof(Product))]
+    [InlineData(typeof(Brand))]
+    [InlineData(typeof(ProductCategory))]
+    [InlineData(typeof(ContentCategory))]
+    public void DeleteRequiresOriginalNodeAndBusinessId(Type type)
+    {
+        var deleted = new DeletedEntity(type, "reused-id", Guid.NewGuid(), Synchronize: true);
+        string payload = JsonConvert.SerializeObject(EntityExportDelivery.DeleteIdentity(deleted));
+        Assert.Contains("reused-id", payload);
+        Assert.Contains("rwUmbracoNodeKey", payload);
+        Assert.Contains(deleted.NodeKey.ToString("D"), payload);
+    }
+
+    [Fact]
+    public async Task ExternalProductRemovalsShareOneQueryAndOneAvailabilityWrite()
+    {
+        DeletedEntity[] items = [.. Enumerable.Range(0, 100).Select(index =>
+            new DeletedEntity(typeof(Product), $"sku-{index}", Guid.NewGuid(), Synchronize: false))];
+        var reader = new Mock<IDataAccessor>();
+        reader.Setup(value => value.QueryAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProductDetailsCollectionResponse(
+                [.. items.Select(item => new ProductResultDetails(item.Id))], 100));
+        var clients = new Mock<IRelewiseClientFactory>();
+        clients.Setup(value => value.GetClient<IDataAccessor>(Constants.ClientNames.Integration))
+            .Returns(reader.Object);
+        var tracker = new Mock<ITracker>();
+
+        await new DeletionBatch(items).SendAsync(clients.Object, tracker.Object, CancellationToken.None);
+
+        string query = JsonConvert.SerializeObject(Assert.Single(reader.Invocations).Arguments[0]);
+        Assert.All(items, item => Assert.Contains(item.NodeKey.ToString("D"), query));
+        tracker.Verify(value => value.TrackAsync(
+            It.Is<IEnumerable<Trackable>>(updates => updates.OfType<ProductUpdate>().Count() == 100),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, false, true)]

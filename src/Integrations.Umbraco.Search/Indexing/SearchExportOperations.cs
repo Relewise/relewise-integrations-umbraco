@@ -10,19 +10,14 @@ using Relewise.Client;
 using Relewise.Client.DataTypes;
 using Relewise.Client.Extensions;
 using Relewise.Client.Requests;
-using Relewise.Client.Requests.Conditions;
-using Relewise.Client.Requests.Filters;
 using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.Mapping;
-using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Services.Navigation;
 using Umbraco.Cms.Core.Web;
-using static Relewise.Integrations.Umbraco.Indexing.EntityExportDelivery;
-using Content = Relewise.Client.DataTypes.Content;
 
 namespace Relewise.Integrations.Umbraco.Search.Indexing;
 
@@ -57,21 +52,15 @@ internal sealed class SearchExportOperations(
         return RunAsync(documents.Keys, rebuild: false, permanentlyDelete: false, prepared: documents, token: token);
     }
 
-    public Task ApplyChangesAsync(ExportChange[] changes, CancellationToken token)
+    public Task ApplyChangesAsync(ExportBatch batch, CancellationToken token)
     {
-        return RunAsync([], rebuild: false, permanentlyDelete: false, changes: changes, token: token);
+        return RunAsync([], rebuild: false, permanentlyDelete: false, batch: batch, token: token);
     }
 
-    public async Task DeleteAsync(
-        IEnumerable<DeletedEntity> deleted,
-        CancellationToken token)
+    public async Task DeleteAsync(DeletionBatch batch, CancellationToken token)
     {
-        DeletedEntity[] snapshots = [.. deleted];
-
-        if (snapshots.Length == 0)
-        {
+        if (batch.Entities.Length == 0)
             return;
-        }
 
         token.ThrowIfCancellationRequested();
 
@@ -80,35 +69,7 @@ internal sealed class SearchExportOperations(
         var clients = scope.ServiceProvider.GetRequiredService<IRelewiseClientFactory>();
         ITracker tracker = IntegrationTransport.GetTracker(clients, scope.ServiceProvider);
 
-        var actions = new List<Trackable>();
-
-        foreach (DeletedEntity entity in snapshots)
-        {
-            if (entity.Synchronize)
-            {
-                actions.Add(DeleteIdentity(entity.EntityType, entity.Id));
-            }
-            else if (entity.EntityType == typeof(Content) || entity.EntityType == typeof(Product))
-            {
-                var filters = new FilterCollection(
-                    DataFilter(
-                        entity.EntityType,
-                        RelewiseDataKeys.NodeKey,
-                        new EqualsCondition(entity.NodeKey.ToString("D"))));
-
-                await MarkUnavailableAsync(
-                    clients.GetClient<IDataAccessor>(Constants.ClientNames.Integration),
-                    tracker,
-                    entity.EntityType,
-                    filters,
-                    token);
-            }
-        }
-
-        if (actions.Count > 0)
-        {
-            await tracker.TrackAsync(actions, token);
-        }
+        await batch.SendAsync(clients, tracker, token);
     }
 
     private async Task RunAsync(
@@ -117,7 +78,7 @@ internal sealed class SearchExportOperations(
         bool permanentlyDelete,
         ContentUpdate.UpdateKind? contentUpdateKind = null,
         long? feedVersion = null,
-        ExportChange[]? changes = null,
+        ExportBatch? batch = null,
         ExportSourceBatch? prepared = null,
         CancellationToken token = default)
     {
@@ -168,7 +129,7 @@ internal sealed class SearchExportOperations(
 
             HashSet<Guid> requested = [.. keys];
             ExportSourceBatch collected = prepared ?? await exportSource.CollectAsync(
-                changes ??
+                batch?.Changes ??
                 [
                     .. requested.Select(key => new ExportChange(key, ExportChangeImpact.Refresh, Published: true))
                 ],
@@ -236,19 +197,11 @@ internal sealed class SearchExportOperations(
                 siteCultures,
                 version,
                 contentUpdateKind,
+                batch,
                 token);
             MappedEntity[] desired = mappedBatch.Entities;
             HashSet<Guid> unmapped = mappedBatch.Unmapped;
             mappedCount = desired.Length;
-
-            List<Trackable> updates = EntityExportRequests.Updates(desired);
-
-            if (updates.Count > 0)
-            {
-                await tracker.TrackAsync(updates, token);
-            }
-
-            token.ThrowIfCancellationRequested();
 
             // Only a completed full export may reconcile entities missing from its version.
             Guid[] unavailable =
@@ -257,6 +210,9 @@ internal sealed class SearchExportOperations(
                     .Except(unmapped)
                     .Except(aggregateChildren)
             ];
+
+            await ExportBatch.SendAsync(tracker, desired, unavailable, batch, token);
+            token.ThrowIfCancellationRequested();
 
             if (unavailable.Length > 0)
             {
@@ -309,6 +265,7 @@ internal sealed class SearchExportOperations(
                 siteCultures,
                 version,
                 contentUpdateKind: null,
+                batch: null,
                 batchToken);
             List<Trackable> updates = EntityExportRequests.Updates(mapped.Entities);
             if (updates.Count > 0)

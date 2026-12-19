@@ -9,19 +9,13 @@ using Microsoft.Extensions.Logging;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
 using Relewise.Client.Extensions;
-using Relewise.Client.Requests;
-using Relewise.Client.Requests.Conditions;
-using Relewise.Client.Requests.Filters;
 using Relewise.Integrations.Umbraco.Mapping;
-using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Services.Navigation;
 using Umbraco.Cms.Core.Web;
-using static Relewise.Integrations.Umbraco.Indexing.EntityExportDelivery;
-using Content = Relewise.Client.DataTypes.Content;
 using PublicAccess = Umbraco.Cms.Core.Constants.Conventions.PublicAccess;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
@@ -51,21 +45,15 @@ internal sealed class NotificationExportOperations(
         return RunAsync([], rebuild: true, permanentlyDelete: permanentlyDelete, token: token);
     }
 
-    public Task ApplyChangesAsync(ExportChange[] changes, CancellationToken token)
+    public Task ApplyChangesAsync(ExportBatch batch, CancellationToken token)
     {
-        return RunAsync([], rebuild: false, permanentlyDelete: false, changes: changes, token: token);
+        return RunAsync([], rebuild: false, permanentlyDelete: false, batch: batch, token: token);
     }
 
-    public async Task DeleteAsync(
-        IEnumerable<DeletedEntity> deleted,
-        CancellationToken token)
+    public async Task DeleteAsync(DeletionBatch batch, CancellationToken token)
     {
-        DeletedEntity[] snapshots = [.. deleted];
-
-        if (snapshots.Length == 0)
-        {
+        if (batch.Entities.Length == 0)
             return;
-        }
 
         token.ThrowIfCancellationRequested();
 
@@ -74,35 +62,7 @@ internal sealed class NotificationExportOperations(
         var clients = scope.ServiceProvider.GetRequiredService<IRelewiseClientFactory>();
         ITracker tracker = IntegrationTransport.GetTracker(clients, scope.ServiceProvider);
 
-        var actions = new List<Trackable>();
-
-        foreach (DeletedEntity entity in snapshots)
-        {
-            if (entity.Synchronize)
-            {
-                actions.Add(DeleteIdentity(entity.EntityType, entity.Id));
-            }
-            else if (entity.EntityType == typeof(Content) || entity.EntityType == typeof(Product))
-            {
-                var filters = new FilterCollection(
-                    DataFilter(
-                        entity.EntityType,
-                        RelewiseDataKeys.NodeKey,
-                        new EqualsCondition(entity.NodeKey.ToString("D"))));
-
-                await MarkUnavailableAsync(
-                    clients.GetClient<IDataAccessor>(Constants.ClientNames.Integration),
-                    tracker,
-                    entity.EntityType,
-                    filters,
-                    token);
-            }
-        }
-
-        if (actions.Count > 0)
-        {
-            await tracker.TrackAsync(actions, token);
-        }
+        await batch.SendAsync(clients, tracker, token);
     }
 
     private async Task RunAsync(
@@ -111,7 +71,7 @@ internal sealed class NotificationExportOperations(
         bool permanentlyDelete,
         ContentUpdate.UpdateKind? contentUpdateKind = null,
         long? feedVersion = null,
-        ExportChange[]? changes = null,
+        ExportBatch? batch = null,
         CancellationToken token = default)
     {
         if (!configuration.Mappings.HasExports)
@@ -140,7 +100,7 @@ internal sealed class NotificationExportOperations(
                 services,
                 context.UmbracoContext,
                 requested,
-                changes,
+                batch?.Changes,
                 rebuild,
                 token);
             requested.UnionWith(collected.Keys);
@@ -161,19 +121,11 @@ internal sealed class NotificationExportOperations(
                 siteCultures,
                 version,
                 contentUpdateKind,
+                batch,
                 token);
             MappedEntity[] desired = mappedBatch.Entities;
             HashSet<Guid> unmapped = mappedBatch.Unmapped;
             mappedCount = desired.Length;
-
-            List<Trackable> updates = EntityExportRequests.Updates(desired);
-
-            if (updates.Count > 0)
-            {
-                await tracker.TrackAsync(updates, token);
-            }
-
-            token.ThrowIfCancellationRequested();
 
             // Only a completed full export may reconcile entities missing from its version.
             Guid[] unavailable =
@@ -182,6 +134,9 @@ internal sealed class NotificationExportOperations(
                     .Except(unmapped)
                     .Except(aggregateChildren)
             ];
+
+            await ExportBatch.SendAsync(tracker, desired, unavailable, batch, token);
+            token.ThrowIfCancellationRequested();
 
             if (rebuild || unavailable.Length > 0)
             {

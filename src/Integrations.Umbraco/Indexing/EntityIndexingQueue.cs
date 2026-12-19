@@ -49,15 +49,13 @@ internal sealed class EntityIndexingQueue(
     {
         for (var index = 0; index < batches.Length; index++)
         {
-            token.ThrowIfCancellationRequested();
-
             try
             {
-                await indexing.ApplyChangesAsync(batches[index], token);
+                await _failed.ApplyAsync(indexing, new ExportBatch(batches[index]), token);
             }
-            catch when (!token.IsCancellationRequested)
+            catch
             {
-                foreach (ExportChange[] batch in batches.Skip(index))
+                foreach (ExportChange[] batch in batches.Skip(index + 1))
                     _failed.RememberChanges(batch);
 
                 throw;
@@ -107,7 +105,11 @@ internal sealed class EntityIndexingQueue(
     {
         Guid[] identities = [.. keys];
 
-        return ExecuteAsync(cancellation => indexing.ExportAsync(identities, updateKind, version, cancellation), token);
+        return ExecuteAsync(async cancellation =>
+        {
+            await indexing.ExportAsync(identities, updateKind, version, cancellation);
+            _failed.CompleteRefresh(identities);
+        }, token);
     }
 
     public Task RebuildAsync(bool permanentlyDelete = false, CancellationToken token = default)
@@ -184,35 +186,31 @@ internal sealed class EntityIndexingQueue(
             _flushQueued = true;
         }
 
-        if (allowBatching && cachePolicy != null)
-        {
-            // Wait before scheduling so the shared Umbraco worker stays available.
-            _ = ScheduleCacheFlushAsync(cachePolicy);
-            return;
-        }
-
-        try
-        {
-            queue.QueueBackgroundWorkItem(FlushAsync);
-        }
-        catch
-        {
-            lock (_sync)
-            {
-                _flushQueued = false;
-            }
-
-            throw;
-        }
+        _ = ScheduleAsync(allowBatching, lifetime.ApplicationStopping);
     }
 
-    private async Task ScheduleCacheFlushAsync(ContentCacheExportPolicy policy)
+    private async Task ScheduleAsync(bool allowBatching, CancellationToken token)
     {
-        CancellationToken token = lifetime.ApplicationStopping;
         try
         {
-            await policy.WaitForBatchAsync(token).ConfigureAwait(false);
-            queue.QueueBackgroundWorkItem(FlushAsync);
+            if (allowBatching && cachePolicy != null)
+                await cachePolicy.WaitForBatchAsync(token).ConfigureAwait(false);
+
+            for (var attempt = 0; ; attempt++)
+            {
+                token.ThrowIfCancellationRequested();
+
+                try
+                {
+                    queue.QueueBackgroundWorkItem(FlushAsync);
+                    return;
+                }
+                catch (Exception error) when (attempt < 2 && !token.IsCancellationRequested)
+                {
+                    logger.LogWarning(error, "Retrying scheduling of pending Relewise exports.");
+                    await Task.Delay(TimeSpan.FromMilliseconds(250 << attempt), token).ConfigureAwait(false);
+                }
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -225,7 +223,9 @@ internal sealed class EntityIndexingQueue(
                 _flushQueued = false;
             }
 
-            logger.LogError(error, "Could not queue the pending Relewise cache exports.");
+            logger.LogError(
+                error,
+                "Could not schedule exports. Call IFailedExportRecovery.RetryAsync on this instance.");
         }
     }
 
@@ -260,7 +260,7 @@ internal sealed class EntityIndexingQueue(
                 _flushQueued = false;
             }
 
-            if (!stopping.IsCancellationRequested)
+            if (!lifetime.ApplicationStopping.IsCancellationRequested)
             {
                 ScheduleFlush();
             }
@@ -319,8 +319,6 @@ internal sealed class EntityIndexingQueue(
 
         try
         {
-            token.ThrowIfCancellationRequested();
-
             switch (work)
             {
                 case Changes changes:
@@ -329,7 +327,7 @@ internal sealed class EntityIndexingQueue(
                     ServerRole role = cachePolicy?.Role ?? ServerRole.Single;
                     if (role is ServerRole.Single or ServerRole.SchedulingPublisher)
                     {
-                        await indexing.ApplyChangesAsync(changes.Items, token);
+                        await _failed.ApplyAsync(indexing, new ExportBatch(changes.Items), token);
                     }
                     else if (role == ServerRole.Unknown)
                     {
@@ -341,12 +339,13 @@ internal sealed class EntityIndexingQueue(
 
                     break;
                 case Deletion deletion:
-                    await indexing.DeleteAsync(deletion.Entities, token);
+                    if (deletion.Entities.Length > 0)
+                        await _failed.DeleteAsync(indexing, deletion.Entities, token);
+
                     if (deletion.Parents.Length > 0)
                     {
-                        // Retain only the parent refresh if deletion already succeeded.
-                        work = deletion with { Entities = [] };
                         await indexing.ExportAsync(deletion.Parents, token: token);
+                        _failed.CompleteRefresh(deletion.Parents);
                     }
 
                     break;
@@ -386,12 +385,10 @@ internal sealed class EntityIndexingQueue(
                 }
             }
 
-            if (!cancelled)
+            if (!cancelled || (work is not Boundary && !lifetime.ApplicationStopping.IsCancellationRequested))
             {
-                if (work is Changes changes)
-                    _failed.RememberChanges(changes.Items);
                 if (work is Deletion deletion)
-                    _failed.RememberDeletion(deletion.Entities, deletion.Parents);
+                    _failed.RememberParents(deletion.Parents);
 
                 logger.LogError(
                     error,

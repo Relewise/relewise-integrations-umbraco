@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Relewise.Client;
@@ -11,6 +12,7 @@ using Relewise.Client.Requests.Filters;
 using Relewise.Client.Requests.Queries;
 using Relewise.Client.Requests.Shared;
 using Relewise.Client.Responses;
+using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Content = Relewise.Client.DataTypes.Content;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
@@ -60,16 +62,37 @@ internal static class EntityExportDelivery
         }
     }
 
-    public static async Task MarkUnavailableAsync(
-        IDataAccessor reader,
+    public static async Task DeleteAsync(
+        IRelewiseClientFactory clients,
         ITracker tracker,
-        Type type,
-        FilterCollection filters,
+        ArraySegment<DeletedEntity> entities,
         CancellationToken token)
     {
-        List<Trackable> updates = await AvailabilityUpdatesAsync(reader, type, filters, token);
-        if (updates.Count > 0)
-            await tracker.TrackAsync(updates, token);
+        var actions = new List<Trackable>();
+        foreach (IGrouping<Type, DeletedEntity> group in entities.Where(entity => !entity.Synchronize)
+                     .GroupBy(entity => entity.EntityType))
+        {
+            Type type = group.Key;
+            if (type != typeof(Content) && type != typeof(Product))
+                continue;
+
+            var filters = new FilterCollection(new OrFilter(
+            [
+                .. group.Select(entity => entity.NodeKey).Distinct().Select(key =>
+                    DataFilter(type, RelewiseDataKeys.NodeKey, new EqualsCondition(key.ToString("D"))))
+            ]));
+            actions.AddRange(await AvailabilityUpdatesAsync(
+                clients.GetClient<IDataAccessor>(Constants.ClientNames.Integration),
+                type,
+                filters,
+                token));
+        }
+
+        foreach (DeletedEntity entity in entities.Where(entity => entity.Synchronize))
+            actions.Add(DeleteIdentity(entity));
+
+        if (actions.Count > 0)
+            await tracker.TrackAsync(actions, token);
     }
 
     private static async Task<List<Trackable>> AvailabilityUpdatesAsync(
@@ -157,35 +180,20 @@ internal static class EntityExportDelivery
             : new ContentCategoryDataFilter(key, condition, filterOutIfKeyIsNotFound);
     }
 
-    public static Trackable DeleteIdentity(
-        Type type,
-        string id)
+    public static Trackable DeleteIdentity(DeletedEntity entity)
     {
-        return type == typeof(Product)
-            ? new ProductAdministrativeAction(null, null, id, ProductAdministrativeAction.UpdateKind.Delete)
-            : type == typeof(Content)
-                ? new ContentAdministrativeAction(
-                    null,
-                    null,
-                    new FilterCollection(new ContentIdFilter(id)),
-                    ContentAdministrativeAction.UpdateKind.Delete)
-                : type == typeof(Brand)
-                    ? new BrandAdministrativeAction(
-                        null,
-                        null,
-                        new FilterCollection(new BrandIdFilter(id)),
-                        BrandAdministrativeAction.UpdateKind.Delete)
-                    : type == typeof(ProductCategory)
-                        ? new ProductCategoryAdministrativeAction(
-                            null,
-                            null,
-                            id,
-                            CategoryAdministrativeAction.UpdateKind.Delete)
-                        : new ContentCategoryAdministrativeAction(
-                            null,
-                            null,
-                            id,
-                            CategoryAdministrativeAction.UpdateKind.Delete);
+        // A different Umbraco node may already own the same business ID when this request reaches Relewise.
+        Type type = entity.EntityType;
+        Filter identity = type == typeof(Product) ? new ProductIdFilter(entity.Id)
+            : type == typeof(Content) ? new ContentIdFilter(entity.Id)
+            : type == typeof(Brand) ? new BrandIdFilter(entity.Id)
+            : type == typeof(ProductCategory) ? new ProductCategoryIdFilter(entity.Id, CategoryScope.ImmediateParent)
+            : new ContentCategoryIdFilter(entity.Id, CategoryScope.ImmediateParent);
+
+        var filters = new FilterCollection(
+            identity,
+            DataFilter(type, RelewiseDataKeys.NodeKey, new EqualsCondition(entity.NodeKey.ToString("D"))));
+        return Administrative(type, filters, delete: true, enable: false);
     }
 
     public static Trackable Administrative(

@@ -22,6 +22,7 @@ internal static class EntityExportMapping
         string[] siteCultures,
         long version,
         ContentUpdate.UpdateKind? contentUpdateKind,
+        ExportBatch? batch,
         CancellationToken token)
     {
         var mapper = new EntityMapper(configuration);
@@ -64,13 +65,26 @@ internal static class EntityExportMapping
                 cultures = siteCultures;
             }
 
-            MappedEntity mapped = await mapper.MapAsync(
-                source,
-                mapping,
-                operation,
-                version,
-                contentUpdateKind: contentUpdateKind,
-                publishedCultures: cultures);
+            MappedEntity mapped;
+            try
+            {
+                mapped = await mapper.MapAsync(
+                    source,
+                    mapping,
+                    operation,
+                    version,
+                    contentUpdateKind: contentUpdateKind,
+                    publishedCultures: cultures);
+            }
+            catch (Exception error) when (batch is { Recovering: true } &&
+                                          error is InvalidOperationException or ArgumentException or FormatException)
+            {
+                // A failed mapper must never turn a published page into an availability removal.
+                batch.MappingErrors.Add(entry.Key, error);
+                unmapped.Add(entry.Key);
+                continue;
+            }
+
             operation.ClaimIdentity(mapping.EntityType, mapped.Id, mapped.NodeKey);
 
             if (mapped.Entity is Content or Product)

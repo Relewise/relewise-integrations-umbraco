@@ -9,6 +9,7 @@ using Relewise.Client.Extensions;
 using Relewise.Client.Extensions.DependencyInjection;
 using Relewise.Client.Requests;
 using Relewise.Integrations.Umbraco.Indexing;
+using Relewise.Integrations.Umbraco.NotificationHandlers;
 
 namespace Relewise.Integrations.Umbraco.Tests.Indexing;
 
@@ -105,7 +106,8 @@ public class IntegrationTransportTests
         var handler = new Responses(HttpStatusCode.TooManyRequests, HttpStatusCode.OK);
         using HttpClient client = IntegrationTransport.CreateClient(handler, new IntegrationRetryOptions());
         var tracker = new Tracker(Guid.NewGuid(), "test", "https://localhost/") { OverriddenHttpClient = client };
-        Trackable[] items = [EntityExportDelivery.DeleteIdentity(typeof(Product), "product")];
+        var entity = new DeletedEntity(typeof(Product), "product", Guid.NewGuid(), Synchronize: true);
+        Trackable[] items = [EntityExportDelivery.DeleteIdentity(entity)];
 
         await tracker.TrackAsync(items, CancellationToken.None);
 

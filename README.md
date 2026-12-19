@@ -228,9 +228,25 @@ After a failed automatic change or deletion, fix the underlying problem and
 call `await recovery.RetryAsync(token)` on the same instance. Resolve
 `Relewise.Integrations.Umbraco.Indexing.IFailedExportRecovery` through dependency
 injection. This manual operation remains available when HTTP retries are off.
-It rechecks the affected nodes, including recreated pages, and can resend
-successful writes within a partially completed batch. Only the publisher can
-recover distributed cache changes.
+Recovery rechecks current publication state. A newer successful update
+supersedes a pending retry for the same page. A branch refresh stays pending
+until its descendants are covered. Only the publisher can recover distributed
+cache changes.
+
+The integration skips confirmed batches when resuming large deletions and
+branch updates. Independent batches continue after a failure. Review the
+reported errors and retry after correcting them. An ambiguous response or
+an interrupted availability update can still cause repeated writes.
+
+Permanent deletion of an integration-managed entity requires both the
+captured entity ID and the original `rwUmbracoNodeKey`. This protects a new
+page that reuses a business ID. Check legacy records without this metadata
+separately. For externally managed content and products, the integration
+looks up affected pages in groups and patches their availability.
+
+If Umbraco rejects a background job, the integration tries to schedule it
+twice more. These attempts do not contact Relewise. Interrupted automatic
+work remains recoverable while the application is running.
 
 Each process retains up to 10,000 failed entries in memory. After a restart
 or a capacity warning, run **Export** and verify permanent deletions separately.
