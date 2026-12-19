@@ -39,14 +39,17 @@ public class EntityExportDeliveryTests
             .Returns(Task.CompletedTask);
         var clients = new Mock<IRelewiseClientFactory>();
         clients.Setup(value => value.GetClient<IDataAccessor>(It.IsAny<string>())).Returns(reader.Object);
-        clients.Setup(value => value.GetClient<ITracker>(Constants.ClientNames.Integration)).Returns(tracker.Object);
         var request = new EntityReconciliationRequest(
             product ? typeof(Product) : typeof(Content),
             new FilterCollection(product ? new ProductIdFilter("entity") : new ContentIdFilter("entity")),
             Synchronize: synchronize,
             Delete: delete);
 
-        await EntityExportDelivery.ReconcileAsync(clients.Object, [request], CancellationToken.None);
+        await EntityExportDelivery.ReconcileAsync(
+            clients.Object,
+            tracker.Object,
+            [request],
+            CancellationToken.None);
 
         bool read = !synchronize || !delete;
         Assert.Equal(read ? 1 : 0, reader.Invocations.Count);

@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.HostedServices;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Sync;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
@@ -25,8 +26,16 @@ internal sealed class EntityIndexingQueue(
     private readonly Queue<Work> _pending = new();
     private readonly SemaphoreSlim _processing = new(1, 1);
     private readonly AsyncLocal<Execution?> _execution = new();
+    private readonly FailedExportBuffer _failed = new(logger);
     private PendingChanges? _tail;
     private bool _flushQueued;
+
+    public Task RecoverAsync(IContentService content, CancellationToken token)
+    {
+        return ExecuteAsync(
+            cancellation => _failed.RecoverAsync(indexing, content, cachePolicy, BatchSize, cancellation),
+            token);
+    }
 
     public Task ApplyChangesAsync(IEnumerable<ExportChange> changes, CancellationToken token)
     {
@@ -38,10 +47,21 @@ internal sealed class EntityIndexingQueue(
 
     private async Task ApplyBatchesAsync(ExportChange[][] batches, CancellationToken token)
     {
-        foreach (ExportChange[] batch in batches)
+        for (var index = 0; index < batches.Length; index++)
         {
             token.ThrowIfCancellationRequested();
-            await indexing.ApplyChangesAsync(batch, token);
+
+            try
+            {
+                await indexing.ApplyChangesAsync(batches[index], token);
+            }
+            catch when (!token.IsCancellationRequested)
+            {
+                foreach (ExportChange[] batch in batches.Skip(index))
+                    _failed.RememberChanges(batch);
+
+                throw;
+            }
         }
     }
 
@@ -313,9 +333,10 @@ internal sealed class EntityIndexingQueue(
                     }
                     else if (role == ServerRole.Unknown)
                     {
+                        _failed.RememberChanges(changes.Items);
                         logger.LogWarning(
-                            "Umbraco has no server role. Run a Relewise export after the role is resolved " +
-                            "to reconcile skipped cache changes.");
+                            "Umbraco has no server role. Call IFailedExportRecovery.RetryAsync on the publisher " +
+                            "after the role is resolved or run an export.");
                     }
 
                     break;
@@ -323,6 +344,8 @@ internal sealed class EntityIndexingQueue(
                     await indexing.DeleteAsync(deletion.Entities, token);
                     if (deletion.Parents.Length > 0)
                     {
+                        // Retain only the parent refresh if deletion already succeeded.
+                        work = deletion with { Entities = [] };
                         await indexing.ExportAsync(deletion.Parents, token: token);
                     }
 
@@ -365,9 +388,15 @@ internal sealed class EntityIndexingQueue(
 
             if (!cancelled)
             {
+                if (work is Changes changes)
+                    _failed.RememberChanges(changes.Items);
+                if (work is Deletion deletion)
+                    _failed.RememberDeletion(deletion.Entities, deletion.Parents);
+
                 logger.LogError(
                     error,
-                    "Relewise indexing work failed. A full export may be needed to reconcile published content.");
+                    "Relewise indexing work failed. For automatic changes call IFailedExportRecovery.RetryAsync " +
+                    "on this instance before restart. Rerun failed explicit exports separately.");
             }
         }
         finally

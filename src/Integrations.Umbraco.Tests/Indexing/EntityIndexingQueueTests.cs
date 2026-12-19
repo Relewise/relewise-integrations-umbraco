@@ -5,6 +5,8 @@ using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.HostedServices;
+using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Sync;
 
 namespace Relewise.Integrations.Umbraco.Tests.Indexing;
@@ -612,6 +614,109 @@ public class EntityIndexingQueueTests
 
         fixture.Queue.Verify(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task ManualRecoveryOnlyRechecksFailedKeysAfterFollowingBatchesComplete()
+    {
+        var fixture = new Fixture();
+        var content = new Mock<IContentService>();
+        ExportChange[] changes = [.. Enumerable.Range(0, 101).Select(_ => Refresh(Guid.NewGuid()))];
+        fixture.Operations.SetupSequence(value =>
+                value.ApplyChangesAsync(It.IsAny<ExportChange[]>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask)
+            .Returns(Task.CompletedTask);
+
+        fixture.Writer.EnqueueChanges(changes);
+        await fixture.DrainAsync();
+        fixture.Operations.Verify(value => value.ApplyChangesAsync(
+            It.IsAny<ExportChange[]>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+
+        await fixture.Writer.RecoverAsync(content.Object, CancellationToken.None);
+        await fixture.Writer.RecoverAsync(content.Object, CancellationToken.None);
+
+        fixture.Operations.Verify(value => value.ApplyChangesAsync(
+            It.Is<ExportChange[]>(batch => batch.Length == 100 &&
+                batch.All(change => change.Impact == ExportChangeImpact.Remove && change.Published == false)),
+            It.IsAny<CancellationToken>()), Times.Once);
+        content.Verify(value => value.GetById(changes.Last().Id), Times.Never);
+    }
+
+    [Fact]
+    public async Task RecoveryRechecksRecreatedNodesAndResumesAfterSuccessfulDeletion()
+    {
+        var fixture = new Fixture();
+        var content = new Mock<IContentService>();
+        var missing = new DeletedEntity(typeof(Product), "missing", Guid.NewGuid(), Synchronize: true);
+        var restored = new DeletedEntity(typeof(Product), "restored", Guid.NewGuid(), Synchronize: true);
+        content.Setup(value => value.GetById(restored.NodeKey)).Returns(Mock.Of<IContent>());
+        fixture.Operations.SetupSequence(value =>
+                value.DeleteAsync(It.IsAny<IEnumerable<DeletedEntity>>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask);
+        fixture.Operations.SetupSequence(value => value.ExportAsync(
+                It.IsAny<IEnumerable<Guid>>(), null, null, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask);
+
+        fixture.Writer.EnqueueDeletion([missing, restored], []);
+        await fixture.DrainAsync();
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            fixture.Writer.RecoverAsync(content.Object, CancellationToken.None));
+        await fixture.Writer.RecoverAsync(content.Object, CancellationToken.None);
+
+        fixture.Operations.Verify(value => value.DeleteAsync(
+            It.Is<IEnumerable<DeletedEntity>>(items => items.SequenceEqual(new[] { missing })),
+            It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Operations.Verify(value => value.ExportAsync(
+            It.Is<IEnumerable<Guid>>(keys => keys.Single() == restored.NodeKey),
+            null, null, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task InterruptedFrameworkExportRetainsFailedAndUnstartedBatchesOnly()
+    {
+        var fixture = new Fixture();
+        var content = new Mock<IContentService>();
+        ExportChange[] changes = [.. Enumerable.Range(0, 205).Select(_ => Refresh(Guid.NewGuid()))];
+        fixture.Operations.SetupSequence(value =>
+                value.ApplyChangesAsync(It.IsAny<ExportChange[]>(), It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask)
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask)
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask);
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            fixture.Writer.ApplyChangesAsync(changes, CancellationToken.None));
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            fixture.Writer.RecoverAsync(content.Object, CancellationToken.None));
+        await fixture.Writer.RecoverAsync(content.Object, CancellationToken.None);
+
+        content.Verify(value => value.GetById(changes[0].Id), Times.Never);
+        content.Verify(value => value.GetById(changes[100].Id), Times.Once);
+        content.Verify(value => value.GetById(changes[204].Id), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task RecoveryReplacesAnOldRemovalWithTheCurrentPublishedBranch()
+    {
+        var fixture = new Fixture();
+        var key = Guid.NewGuid();
+        var content = new Mock<IContentService>();
+        content.Setup(value => value.GetById(key)).Returns(Mock.Of<IContent>(node => node.Published));
+        fixture.Operations.SetupSequence(value =>
+                value.ApplyChangesAsync(It.IsAny<ExportChange[]>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask);
+        fixture.Writer.EnqueueChanges([new ExportChange(key, ExportChangeImpact.Remove, Published: false)]);
+        await fixture.DrainAsync();
+        await fixture.Writer.RecoverAsync(content.Object, CancellationToken.None);
+
+        var expected = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: true);
+        fixture.Operations.Verify(value => value.ApplyChangesAsync(
+            It.Is<ExportChange[]>(batch => batch.Single() == expected), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     private static ExportChange Refresh(Guid key)

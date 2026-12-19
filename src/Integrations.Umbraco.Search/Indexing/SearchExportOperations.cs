@@ -78,7 +78,7 @@ internal sealed class SearchExportOperations(
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
 
         var clients = scope.ServiceProvider.GetRequiredService<IRelewiseClientFactory>();
-        var tracker = clients.GetClient<ITracker>(Constants.ClientNames.Integration);
+        ITracker tracker = IntegrationTransport.GetTracker(clients, scope.ServiceProvider);
 
         var actions = new List<Trackable>();
 
@@ -141,7 +141,7 @@ internal sealed class SearchExportOperations(
                 .EnsureUmbracoContext();
 
             var clients = services.GetRequiredService<IRelewiseClientFactory>();
-            var tracker = clients.GetClient<ITracker>(Constants.ClientNames.Integration);
+            ITracker tracker = IntegrationTransport.GetTracker(clients, services);
             var exportSource = services.GetRequiredService<UmbracoSearchExportSource>();
 
             await using var operation = new MappingOperation(services, token) { FullRebuild = rebuild };
@@ -269,6 +269,7 @@ internal sealed class SearchExportOperations(
 
                 await EntityExportDelivery.ReconcileAsync(
                     clients,
+                    tracker,
                     EntityExportRequests.Reconcile(configuration, removals, version: null),
                     token);
             }
@@ -326,12 +327,14 @@ internal sealed class SearchExportOperations(
         {
             await EntityExportDelivery.ReconcileAsync(
                 clients,
+                tracker,
                 EntityExportRequests.Reconcile(configuration, [(removed, permanentlyDelete)], version: null),
                 token);
         }
 
         await EntityExportDelivery.ReconcileAsync(
             clients,
+            tracker,
             EntityExportRequests.Reconcile(configuration, [([], permanentlyDelete)], version),
             token);
         return mappedCount;

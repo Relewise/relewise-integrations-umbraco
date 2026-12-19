@@ -19,10 +19,10 @@ internal static class EntityExportDelivery
 {
     public static async Task ReconcileAsync(
         IRelewiseClientFactory clients,
+        ITracker tracker,
         IEnumerable<EntityReconciliationRequest> requests,
         CancellationToken token)
     {
-        var tracker = clients.GetClient<ITracker>(Constants.ClientNames.Integration);
         var actions = new List<Trackable>();
         foreach (EntityReconciliationRequest request in requests)
         {

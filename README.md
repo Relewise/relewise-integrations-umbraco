@@ -197,6 +197,30 @@ and publication changes also refresh descendants so their URLs and visibility
 follow the parent. Other node refreshes update only that page. Changes that
 arrive after processing starts can trigger another export.
 
+### Integration retries and recovery
+
+The integration tracker retries a failed HTTP request up to twice on connection
+errors, HTTP 408, 429 and 5xx. It uses exponential backoff with jitter and
+honors `Retry-After` within the tracker timeout. A lost response can result
+in duplicate writes and extra consumption. Set
+`Relewise:Umbraco:DisableIntegrationRetries` to `true` and restart to disable
+these retries. Behavioral tracking, data queries and custom HTTP clients
+keep their existing policies.
+
+After a failed automatic change or deletion, fix the underlying problem and
+call `await recovery.RetryAsync(token)` on the same instance. Resolve
+`Relewise.Integrations.Umbraco.Indexing.IFailedExportRecovery` through dependency
+injection. This manual operation remains available when HTTP retries are off.
+It rechecks the affected nodes, including recreated pages, and can resend
+successful writes within a partially completed batch. Only the publisher can
+recover distributed cache changes.
+
+Each process retains up to 10,000 failed entries in memory. After a restart
+or a capacity warning, run **Export** and verify permanent deletions separately.
+Rerun failed explicit exports and rebuilds directly.
+
+### Verifying transferred content
+
 Check the receiving site when removing pages. A transfer of the remaining
 content does not tell Relewise to remove a page still published on that site.
 Unpublish or remove it on the receiving site and verify the corresponding

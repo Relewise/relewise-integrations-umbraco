@@ -9,6 +9,7 @@ using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Relewise.Integrations.Umbraco.Search.Indexing;
 using Umbraco.Cms.Core.HostedServices;
+using Umbraco.Cms.Core.Services;
 
 namespace Relewise.Integrations.Umbraco.Search;
 
@@ -27,6 +28,9 @@ internal sealed class UmbracoSearchExportSystem : IExportSystem
         _indexing = indexing;
         _queue = new EntityIndexingQueue(indexing, queue, lifetime, logger);
     }
+
+    public Task RecoverAsync(IContentService content, CancellationToken token) =>
+        _queue.RecoverAsync(content, token);
 
     public Task ExportAsync(
         IEnumerable<Guid> keys,

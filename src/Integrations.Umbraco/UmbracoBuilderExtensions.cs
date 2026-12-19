@@ -49,6 +49,9 @@ public static class UmbracoBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
 
+        if (!builder.Config.GetValue<bool>(Constants.DisableIntegrationRetries))
+            builder.Services.TryAddSingleton<IntegrationTransport>();
+
         builder.Services.AddRelewise(options =>
         {
             options.Named.Add(Constants.ClientNames.Integration,
@@ -77,6 +80,7 @@ public static class UmbracoBuilderExtensions
 
         builder.AddNotificationHandler<ContentDeletedNotification, DeletedEntityIndexingHandler>();
         builder.Services.AddHttpContextAccessor();
+        builder.Services.TryAddSingleton<IFailedExportRecovery, FailedExportRecovery>();
         builder.Services.TryAddSingleton<NotificationExportOperations>();
         builder.Services.TryAddSingleton<NotificationExportSystem>();
         builder.Services.TryAddSingleton<IExportSystem>(services =>

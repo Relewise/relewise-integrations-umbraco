@@ -32,6 +32,7 @@
 	<ItemGroup>
 		<!-- Keep the transitive Umbraco dependency on the patched cryptography release. -->
 		<PackageReference Include="Microsoft.Bcl.Cryptography" Version="[10.0.16,11)" />
+		<PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.11.1" />
 		<PackageReference Include="Relewise.Client" Version="[1.326.0, 2)" />
 		<PackageReference Include="Relewise.Client.Extensions" Version="[1.4.1, 2)" />
 	</ItemGroup>

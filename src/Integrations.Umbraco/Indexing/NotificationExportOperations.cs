@@ -72,7 +72,7 @@ internal sealed class NotificationExportOperations(
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
 
         var clients = scope.ServiceProvider.GetRequiredService<IRelewiseClientFactory>();
-        var tracker = clients.GetClient<ITracker>(Constants.ClientNames.Integration);
+        ITracker tracker = IntegrationTransport.GetTracker(clients, scope.ServiceProvider);
 
         var actions = new List<Trackable>();
 
@@ -134,7 +134,7 @@ internal sealed class NotificationExportOperations(
                 .EnsureUmbracoContext();
 
             var clients = services.GetRequiredService<IRelewiseClientFactory>();
-            var tracker = clients.GetClient<ITracker>(Constants.ClientNames.Integration);
+            ITracker tracker = IntegrationTransport.GetTracker(clients, services);
             HashSet<Guid> requested = [.. keys];
             (ExportSourceBatch collected, HashSet<Guid> aggregateChildren) = await CollectAsync(
                 services,
@@ -191,6 +191,7 @@ internal sealed class NotificationExportOperations(
 
                 await EntityExportDelivery.ReconcileAsync(
                     clients,
+                    tracker,
                     EntityExportRequests.Reconcile(configuration, removals, rebuild ? version : null),
                     token);
             }

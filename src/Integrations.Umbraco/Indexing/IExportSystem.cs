@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
+using Umbraco.Cms.Core.Services;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
@@ -11,6 +12,8 @@ namespace Relewise.Integrations.Umbraco.Indexing;
 internal interface IExportSystem
 {
     bool UsesContentNotifications { get; }
+
+    Task RecoverAsync(IContentService content, CancellationToken token);
 
     Task ExportAsync(
         IEnumerable<Guid> keys,
