@@ -190,6 +190,22 @@ other publishers. Keep the chosen instance running and receiving refreshes.
 This manual selection has no automatic failover. Permanent deletions still
 run on the editing server, which receives each deleted page's identity.
 
+[Umbraco Cloud load balancing](https://docs.umbraco.com/umbraco-cloud/optimize-and-maintain-your-site/optimize-performance/load-balancing)
+can run several instances of one environment. Check the effective roles and
+per-instance logs on a load-balanced staging environment before enabling
+automatic cache exports on Live. Several active publishers can send the same
+update. If settings apply to every instance, setting `DisableContentCacheExports`
+on the environment disables cache exports everywhere. If you cannot select
+one exporter, verify the hosting configuration with your provider before
+enabling this on Live.
+
+**After publisher downtime or a restart**, check the receiving dataset against
+pages changed during the interruption. A subscriber can process a refresh
+while the publisher is offline. Becoming the publisher later does not replay
+that refresh. `RetryAsync` can only recover work the instance retained.
+Republish the affected pages once the publisher is available, or run **Export**
+if the affected set is unknown. Verify permanent deletions separately.
+
 Cache exports wait 150 ms at the start of a burst to combine pending changes
 for each page. Separate saves can still trigger exports. Consecutive single-page
 deletions can share a request in groups of up to 100. Branch refreshes
