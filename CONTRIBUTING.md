@@ -150,13 +150,12 @@ Use an isolated dataset and a staging topology matching Live. Keep the two tests
    writes and verify that the new owner delivers current content. Repeat with a partial batch
    and check that the interrupted writer resumes only unconfirmed pages.
 8. Return an unknown role at flush time and verify automatic replay without a new edit.
-   Keep the role unreadable beyond the replay window. After ownership returns, verify that
-   manual recovery sends only unconfirmed pages, skips expired subscriber copies and sends
-   no further requests on a second retry.
-9. Start with an unknown role, receive a full replay window of distinct keys and become a
-   subscriber. Once those copies expire, confirm that a new publisher failure remains
-   recoverable. Interrupt a branch refresh and change roles during a retry or a new edit.
-   Verify that the local writer sends the branch once and that the next poll sends nothing.
+   Keep the role unreadable beyond the replay window. Verify that expired publisher work
+   logs one warning per outage, ordinary subscriber copies expire quietly and the next
+   publisher does not automatically send expired work.
+9. Return HTTP 503 for a tracking request and count the initial attempt and configured retries.
+   Restore the endpoint and run **Export all mapped entities**. Check the current published
+   titles and count the requests. Verify permanent deletions separately on disposable data.
 
 On hosted Cloud, inspect each instance's logs and repeat the transfer after a restart.
 A local shared-database test cannot verify the platform's routing, Redis or restart behavior.

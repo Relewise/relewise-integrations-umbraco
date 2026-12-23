@@ -83,7 +83,6 @@ internal sealed class NotificationExportOperations(
                 siteCultures,
                 version,
                 contentUpdateKind,
-                batch,
                 token);
             MappedEntity[] desired = mappedBatch.Entities;
             HashSet<Guid> unmapped = mappedBatch.Unmapped;

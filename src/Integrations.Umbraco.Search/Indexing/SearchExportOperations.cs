@@ -157,7 +157,6 @@ internal sealed class SearchExportOperations(
                 siteCultures,
                 version,
                 contentUpdateKind,
-                batch,
                 token);
             MappedEntity[] desired = mappedBatch.Entities;
             HashSet<Guid> unmapped = mappedBatch.Unmapped;

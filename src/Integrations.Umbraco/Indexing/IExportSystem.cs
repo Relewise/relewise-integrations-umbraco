@@ -4,7 +4,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
-using Umbraco.Cms.Core.Services;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
@@ -12,10 +11,6 @@ namespace Relewise.Integrations.Umbraco.Indexing;
 internal interface IExportSystem
 {
     bool UsesContentNotifications { get; }
-
-    // Older Search binaries can still export but do not expose a recovery queue.
-    Task RecoverAsync(IContentService content, CancellationToken token) =>
-        throw new NotSupportedException("Update Relewise Search to the matching Core version to retry failed exports.");
 
     Task ExportAsync(
         IEnumerable<Guid> keys,

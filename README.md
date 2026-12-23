@@ -215,11 +215,9 @@ monitors the role while a batch runs. If ownership is lost or uncertain, it
 requests cancellation and queues unconfirmed changes for replay. A newer
 edit to the same page can share the replay, preserving any branch refresh.
 
-If the replay window expires for interrupted publisher work, the integration
-logs a warning and moves those changes to manual recovery. Call
-`IFailedExportRecovery.RetryAsync` on that instance once it owns exports
-again. Ordinary subscriber copies expire without entering recovery.
-Recovery is limited to the in-memory capacity and cannot survive a restart.
+If interrupted publisher work expires, the integration logs a warning.
+Run **Export all mapped entities** from the Relewise dashboard after fixing
+the problem. Ordinary subscriber copies expire without a warning.
 Explicit exports and local permanent deletions do not depend on the cache
 publisher role.
 
@@ -270,25 +268,23 @@ and restart the site.
 `2`. Set it to `0` to disable automatic retries. To override the configuration
 in the `AddRelewise` callback, set `options.IntegrationRetries.MaxRetryAttempts`.
 
-After a failed automatic change or deletion, fix the underlying problem and
-call `await recovery.RetryAsync(token)` on the same instance. Resolve
-`Relewise.Integrations.Umbraco.Indexing.IFailedExportRecovery` through dependency
-injection. This manual operation remains available when HTTP retries are off.
-Recovery rechecks current publication state. A newer successful update
-supersedes a pending retry for the same page. A branch refresh stays pending
-until its descendants are covered. A successful full export clears pending
-refreshes. Pending permanent deletions remain until recovered or covered by
-a full export with permanent deletion enabled. Only the publisher can recover
-distributed cache changes.
+### After an export fails
+
+If automatic delivery fails after the configured retries, check the application
+logs and correct the cause. In the receiving environment, open the Relewise
+dashboard and select **Export all mapped entities**. This sends all published
+mapped data, so it can repeat successful writes and increase consumption.
+The integration does not keep a list of failed requests for later retry.
+
+A normal export reconciles availability without permanently deleting missing
+entities. Verify failed deletions separately. Only use **Maintenance** →
+**Export and permanently delete missing entities** when you intend to remove
+all missing entities covered by eligible mappings. Check the published data
+and eligible document types first.
 
 When using Umbraco Search, upgrade the Search and Core packages together.
-An older Search package can still load with the updated Core, but it uses
-its original delivery and deletion logic and cannot run manual recovery.
-
-The integration skips confirmed batches when resuming large deletions and
-branch updates. Independent batches continue after a failure. Review the
-reported errors and retry after correcting them. An ambiguous response or
-an interrupted availability update can still cause repeated writes.
+An older Search package can still load with the updated Core but uses its
+original delivery and deletion logic.
 
 Permanent deletion of an integration-managed entity requires both the
 captured entity ID and the original `rwUmbracoNodeKey`. This protects a new
@@ -299,11 +295,8 @@ and products, the integration looks up affected pages in groups and patches
 their availability.
 
 If Umbraco rejects a background job, the integration tries to schedule it
-twice more. These attempts do not contact Relewise. Interrupted automatic
-work remains recoverable while the application is running.
-
-Each process retains up to 10,000 failed entries in memory. After a restart
-or a capacity warning, run **Export** and verify permanent deletions separately.
+twice more. These attempts do not contact Relewise. After a restart or
+capacity warning, check the dataset and run a full export if needed.
 Rerun failed explicit exports and rebuilds directly.
 
 ### Verifying transferred content

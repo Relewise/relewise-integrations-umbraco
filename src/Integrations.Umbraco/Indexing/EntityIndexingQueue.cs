@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging;
 using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.HostedServices;
-using Umbraco.Cms.Core.Services;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
@@ -35,24 +34,16 @@ internal sealed class EntityIndexingQueue(
     private readonly Queue<Work> _pending = new();
     private readonly SemaphoreSlim _processing = new(1, 1);
     private readonly AsyncLocal<Execution?> _execution = new();
-    private readonly FailedExportBuffer _failed = new(logger);
     private SubscriberChanges? _subscriber;
     private PendingChanges? _tail;
     private bool _flushQueued;
     private bool? _wasOwner;
     private bool _reportedExpiry;
 
-    public Task RecoverAsync(IContentService content, CancellationToken token)
-    {
-        return ExecuteAsync(
-            cancellation => _failed.RecoverAsync(indexing, content, cachePolicy, BatchSize, cancellation),
-            token);
-    }
-
     public Task ApplyDocumentsAsync(ExportSourceBatch documents, CancellationToken token)
     {
         ExportBatch batch = ExportBatch.FromDocuments(documents);
-        return ExecuteAsync(cancellation => _failed.ApplyAsync(indexing, batch, cancellation), batch.Changes, token);
+        return ExecuteAsync(cancellation => indexing.ApplyChangesAsync(batch, cancellation), token);
     }
 
     public Task ApplyChangesAsync(IEnumerable<ExportChange> changes, CancellationToken token)
@@ -60,28 +51,14 @@ internal sealed class EntityIndexingQueue(
         ExportChange[][] batches = [.. changes.Chunk(BatchSize)];
 
         // Umbraco already scheduled this work; use the same writer without another background handoff.
-        return ExecuteAsync(
-            cancellation => ApplyBatchesAsync(batches, cancellation),
-            batches.SelectMany(batch => batch),
-            token);
-    }
-
-    private async Task ApplyBatchesAsync(ExportChange[][] batches, CancellationToken token)
-    {
-        for (var index = 0; index < batches.Length; index++)
+        return ExecuteAsync(async cancellation =>
         {
-            try
+            foreach (ExportChange[] batch in batches)
             {
-                await _failed.ApplyAsync(indexing, new ExportBatch(batches[index]), token);
+                cancellation.ThrowIfCancellationRequested();
+                await indexing.ApplyChangesAsync(new ExportBatch(batch), cancellation);
             }
-            catch
-            {
-                foreach (ExportChange[] batch in batches.Skip(index + 1))
-                    _failed.RememberChanges(batch);
-
-                throw;
-            }
-        }
+        }, token);
     }
 
     // Called under _sync. Drain before accepting newer edits so the writer coalesces them by key.
@@ -144,16 +121,20 @@ internal sealed class EntityIndexingQueue(
 
     private async Task ApplyQueuedChangesAsync(ExportChange[] changes, CancellationToken token)
     {
-        var batch = new ExportBatch(changes)
+        token.ThrowIfCancellationRequested();
+        if (cachePolicy == null)
         {
-            Ownership = cachePolicy == null ? null : new CacheExportOwnership(cachePolicy)
-        };
+            await indexing.ApplyChangesAsync(new ExportBatch(changes), token);
+            return;
+        }
 
+        var ownership = new CacheExportOwnership(cachePolicy);
+        var batch = new ExportBatch(changes) { Ownership = ownership };
         try
         {
-            await _failed.ApplyAsync(indexing, batch, token);
+            await ownership.ApplyAsync(indexing, batch, token);
         }
-        catch (Exception) when (batch.Ownership?.Lost == true && !token.IsCancellationRequested)
+        catch (Exception) when (ownership.Lost && !token.IsCancellationRequested)
         {
             lock (_sync)
                 RememberSubscriberChanges([.. batch.Unconfirmed], interrupted: true);
@@ -164,7 +145,7 @@ internal sealed class EntityIndexingQueue(
     {
         if (_subscriber == null)
         {
-            _subscriber = new SubscriberChanges(cachePolicy!, logger, QueueExpiredChanges)
+            _subscriber = new SubscriberChanges(cachePolicy!, logger, WarnReplayExpired)
             {
                 AwaitingElection = _wasOwner == null
             };
@@ -176,17 +157,14 @@ internal sealed class EntityIndexingQueue(
         _subscriber.Remember(changes, interrupted);
     }
 
-    // Called under _sync. Only the serialized writer may change the manual recovery buffer.
-    private void QueueExpiredChanges(ExportChange[] changes)
+    private void WarnReplayExpired()
     {
-        _tail = null;
-        _pending.Enqueue(new Expired(changes));
         if (!_reportedExpiry)
         {
             _reportedExpiry = true;
             logger.LogWarning(
-                "Automatic replay expired for unconfirmed changes. Call IFailedExportRecovery.RetryAsync " +
-                "on this instance once it owns exports again, or run an export.");
+                "Automatic replay expired for unconfirmed changes. Run Export all mapped entities " +
+                "on the publisher and verify permanent deletions separately.");
         }
     }
 
@@ -257,29 +235,13 @@ internal sealed class EntityIndexingQueue(
     {
         Guid[] identities = [.. keys];
 
-        return ExecuteAsync(async cancellation =>
-        {
-            await indexing.ExportAsync(identities, updateKind, version, cancellation);
-            _failed.CompleteRefresh(identities);
-        }, token);
+        return ExecuteAsync(cancellation => indexing.ExportAsync(identities, updateKind, version, cancellation), token);
     }
 
-    public Task RebuildAsync(bool permanentlyDelete = false, CancellationToken token = default)
-    {
-        return ExecuteAsync(async cancellation =>
-        {
-            await indexing.RebuildAsync(permanentlyDelete, cancellation);
-            _failed.CompleteRebuild(permanentlyDelete);
-        }, token);
-    }
+    public Task RebuildAsync(bool permanentlyDelete = false, CancellationToken token = default) =>
+        ExecuteAsync(cancellation => indexing.RebuildAsync(permanentlyDelete, cancellation), token);
 
-    public Task ExecuteAsync(Func<CancellationToken, Task> action, CancellationToken token) =>
-        ExecuteAsync(action, automatic: null, token);
-
-    private async Task ExecuteAsync(
-        Func<CancellationToken, Task> action,
-        IEnumerable<ExportChange>? automatic,
-        CancellationToken token)
+    public async Task ExecuteAsync(Func<CancellationToken, Task> action, CancellationToken token)
     {
         if (_execution.Value is { Active: true })
         {
@@ -288,7 +250,7 @@ internal sealed class EntityIndexingQueue(
         }
 
         // Queued work retains the caller's token; the linked source belongs only to this wait.
-        var boundary = new Boundary(action, automatic, token);
+        var boundary = new Boundary(action, token);
 
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.ApplicationStopping);
 
@@ -338,8 +300,6 @@ internal sealed class EntityIndexingQueue(
             }
 
             boundary.Completion.TrySetCanceled(waiting.Token);
-            if (automatic != null)
-                ScheduleFlush();
 
             throw;
         }
@@ -400,7 +360,8 @@ internal sealed class EntityIndexingQueue(
 
             logger.LogError(
                 error,
-                "Could not schedule exports. Call IFailedExportRecovery.RetryAsync on this instance.");
+                "Could not schedule exports. Run Export all mapped entities in the Relewise dashboard " +
+                "and verify permanent deletions separately.");
         }
     }
 
@@ -496,20 +457,16 @@ internal sealed class EntityIndexingQueue(
         {
             switch (work)
             {
-                case Expired expired:
-                    _failed.RememberChanges(expired.Items);
-                    break;
                 case Changes changes:
                     await ApplyQueuedChangesAsync(changes.Items, token);
                     break;
                 case Deletion deletion:
                     if (deletion.Entities.Length > 0)
-                        await _failed.DeleteAsync(indexing, deletion.Entities, token);
+                        await indexing.DeleteAsync(new DeletionBatch(deletion.Entities), token);
 
                     if (deletion.Parents.Length > 0)
                     {
                         await indexing.ExportAsync(deletion.Parents, token: token);
-                        _failed.CompleteRefresh(deletion.Parents);
                     }
 
                     break;
@@ -519,10 +476,6 @@ internal sealed class EntityIndexingQueue(
                     {
                         if (action == null || linked.IsCancellationRequested)
                         {
-                            // Preserve the original ordering relative to later successes on the same keys.
-                            if (boundary.Automatic != null)
-                                _failed.RememberChanges(boundary.Automatic);
-
                             boundary.Completion.TrySetCanceled(linked.Token);
                             break;
                         }
@@ -556,13 +509,10 @@ internal sealed class EntityIndexingQueue(
 
             if (!cancelled || (work is not Boundary && !lifetime.ApplicationStopping.IsCancellationRequested))
             {
-                if (work is Deletion deletion)
-                    _failed.RememberParents(deletion.Parents);
-
                 logger.LogError(
                     error,
-                    "Relewise indexing work failed. For automatic changes call IFailedExportRecovery.RetryAsync " +
-                    "on this instance before restart. Rerun failed explicit exports separately.");
+                    "Relewise indexing failed. Fix the cause and run Export all mapped entities in the " +
+                    "Relewise dashboard. Verify permanent deletions separately.");
             }
         }
         finally
@@ -613,8 +563,6 @@ internal sealed class EntityIndexingQueue(
         }
     }
 
-    private sealed record Expired(ExportChange[] Items) : Work;
-
     private sealed record Changes(ExportChange[] Items) : Work;
 
     private sealed record Deletion(DeletedEntity[] Entities, Guid[] Parents) : Work;
@@ -623,20 +571,16 @@ internal sealed class EntityIndexingQueue(
     {
         private Func<CancellationToken, Task>? _action;
 
-        public Boundary(
-            Func<CancellationToken, Task> action,
-            IEnumerable<ExportChange>? automatic,
-            CancellationToken token)
+        public Boundary(Func<CancellationToken, Task> action, CancellationToken token)
         {
             _action = action;
-            Automatic = automatic;
             Token = token;
         }
 
+        public CancellationToken Token { get; }
+
         public Func<CancellationToken, Task>? TakeAction() => Interlocked.Exchange(ref _action, null);
 
-        public IEnumerable<ExportChange>? Automatic { get; }
-        public CancellationToken Token { get; }
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

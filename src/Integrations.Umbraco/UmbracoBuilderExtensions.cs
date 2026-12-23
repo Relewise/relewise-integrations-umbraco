@@ -86,7 +86,6 @@ public static class UmbracoBuilderExtensions
 
         builder.AddNotificationHandler<ContentDeletedNotification, DeletedEntityIndexingHandler>();
         builder.Services.AddHttpContextAccessor();
-        builder.Services.TryAddSingleton<IFailedExportRecovery, FailedExportRecovery>();
         builder.Services.TryAddSingleton<NotificationExportOperations>();
         builder.Services.TryAddSingleton<NotificationExportSystem>();
         builder.Services.TryAddSingleton<IExportSystem>(services =>

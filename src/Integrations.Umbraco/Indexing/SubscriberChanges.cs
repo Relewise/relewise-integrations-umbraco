@@ -9,7 +9,7 @@ namespace Relewise.Integrations.Umbraco.Indexing;
 internal sealed class SubscriberChanges(
     ContentCacheExportPolicy policy,
     ILogger logger,
-    Action<ExportChange[]>? recover = null)
+    Action? warnExpired = null)
 {
     private const int Capacity = 10_000;
     private readonly LinkedList<Entry> _recent = new();
@@ -61,23 +61,23 @@ internal sealed class SubscriberChanges(
 
     public void Expire()
     {
-        List<ExportChange>? expired = null;
+        var interrupted = false;
         while (_recent.First is { } first && policy.Elapsed(first.Value.Seen) >= _retention)
         {
             if (AwaitingElection)
             {
-                logger.LogWarning("Startup refreshes expired before election. Run an export on the publisher.");
+                logger.LogWarning(
+                    "Startup refreshes expired before election. Run Export all mapped entities on the publisher.");
                 AwaitingElection = false;
             }
 
-            if (first.Value.Interrupted)
-                (expired ??= []).Add(first.Value.Change);
+            interrupted |= first.Value.Interrupted;
 
             Forget(first.Value.Change.Id);
         }
 
-        if (expired != null)
-            recover?.Invoke([.. expired]);
+        if (interrupted)
+            warnExpired?.Invoke();
 
         if (_recent.Count < Capacity)
             _warned = false;

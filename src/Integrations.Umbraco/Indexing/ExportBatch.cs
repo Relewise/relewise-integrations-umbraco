@@ -9,7 +9,7 @@ using Relewise.Integrations.Umbraco.Mapping;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
-// Holds delivery progress only while the writer owns the batch. Recovery stores identities, never mapped payloads.
+// Holds delivery progress only while the writer owns the batch.
 internal sealed class ExportBatch(ExportChange[] changes)
 {
     public ExportChange[] Changes { get; } = changes;
@@ -25,13 +25,9 @@ internal sealed class ExportBatch(ExportChange[] changes)
     }
 
     public CacheExportOwnership? Ownership { get; init; }
-    public bool Recovering { get; init; }
-    public Dictionary<Guid, Exception> MappingErrors { get; } = new();
-    public IEnumerable<Guid>? Remaining { get; private set; }
+    private IEnumerable<Guid>? Remaining { get; set; }
     public IEnumerable<ExportChange> Unconfirmed =>
         Remaining?.Select(key => new ExportChange(key, ExportChangeImpact.Refresh)) ?? Changes;
-
-    public IEnumerable<Guid> Delivered { get; private set; } = [];
 
     public static int RequestLimit(ITracker tracker)
     {
@@ -75,9 +71,8 @@ internal sealed class ExportBatch(ExportChange[] changes)
             start = end;
 
             // Collection has expanded each branch. Resume with individual nodes, including pending removals.
-            if (batch != null)
+            if (batch?.Ownership != null)
             {
-                batch.Delivered = entities.Take(end).Select(entity => entity.NodeKey);
                 batch.Remaining = entities.Skip(end).Select(entity => entity.NodeKey).Concat(unavailable);
             }
         }

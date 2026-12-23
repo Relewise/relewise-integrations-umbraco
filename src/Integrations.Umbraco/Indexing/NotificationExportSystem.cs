@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging;
 using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.HostedServices;
-using Umbraco.Cms.Core.Services;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
@@ -25,9 +24,6 @@ internal sealed class NotificationExportSystem : IExportSystem
     {
         _queue = new EntityIndexingQueue(operations, queue, lifetime, logger, cachePolicy);
     }
-
-    public Task RecoverAsync(IContentService content, CancellationToken token) =>
-        _queue.RecoverAsync(content, token);
 
     public Task ExportAsync(
         IEnumerable<Guid> keys,

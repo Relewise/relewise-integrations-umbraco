@@ -195,35 +195,6 @@ public class NotificationExportOperationsTests
             Assert.Empty(fixture.Sent);
     }
 
-    [Fact]
-    public async Task RecoveryKeepsAnInvalidMapperFromRemovingOrBlockingPublishedSiblings()
-    {
-        await using var fixture = new Fixture(configureMapping: options => options.MapBrand("article", mapping =>
-        {
-            mapping.AdministrativeActions = AdministrativeActionPolicy.None();
-            mapping.UseMapper<FailingMapper>();
-        }));
-        IPublishedContent invalid = fixture.PublishedArticle();
-        IPublishedContent valid = fixture.PublishedArticle();
-        Mock.Get(invalid).SetupGet(value => value.Id).Returns(43);
-        IEnumerable<Guid> ancestors = [];
-        fixture.Navigation.Setup(value => value.TryGetAncestorsKeys(It.IsAny<Guid>(), out ancestors)).Returns(true);
-        var batch = new ExportBatch(
-        [
-            new ExportChange(invalid.Key, ExportChangeImpact.Refresh, Published: true),
-            new ExportChange(valid.Key, ExportChangeImpact.Refresh, Published: true)
-        ])
-        {
-            Recovering = true
-        };
-
-        await fixture.Exports.ApplyChangesAsync(batch, CancellationToken.None);
-
-        Assert.Equal(invalid.Key, Assert.Single(batch.MappingErrors).Key);
-        Assert.Equal(valid.Key, Assert.Single(batch.Delivered));
-        Assert.IsType<BrandUpdate>(Assert.Single(fixture.Sent));
-    }
-
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly ServiceProvider _services;
@@ -309,17 +280,6 @@ public class NotificationExportOperationsTests
                     42, 0, 1000, out It.Ref<long>.IsAny, It.IsAny<IQuery<IContent>?>(), It.IsAny<Ordering?>()))
                 .Returns([]);
             return node.Object;
-        }
-    }
-
-    private sealed class FailingMapper : IEntityMapper<Brand>
-    {
-        public Task MapAsync(EntityMappingContext<Brand> context, CancellationToken token)
-        {
-            if (context.PublishedContent.Id == 43)
-                throw new InvalidOperationException("Bad source");
-
-            return Task.CompletedTask;
         }
     }
 

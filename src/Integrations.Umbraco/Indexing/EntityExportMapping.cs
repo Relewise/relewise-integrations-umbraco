@@ -14,27 +14,6 @@ namespace Relewise.Integrations.Umbraco.Indexing;
 
 internal static class EntityExportMapping
 {
-    // Called by Search versions released before per-request progress tracking.
-    public static Task<MappedExportBatch> MapAsync(
-        RelewiseUmbracoConfiguration configuration,
-        IUmbracoContext context,
-        MappingOperation operation,
-        IReadOnlyDictionary<Guid, ExportSourceDocument> documents,
-        string[] siteCultures,
-        long version,
-        ContentUpdate.UpdateKind? contentUpdateKind,
-        CancellationToken token) =>
-        MapAsync(
-            configuration,
-            context,
-            operation,
-            documents,
-            siteCultures,
-            version,
-            contentUpdateKind,
-            batch: null,
-            token);
-
     public static async Task<MappedExportBatch> MapAsync(
         RelewiseUmbracoConfiguration configuration,
         IUmbracoContext context,
@@ -43,7 +22,6 @@ internal static class EntityExportMapping
         string[] siteCultures,
         long version,
         ContentUpdate.UpdateKind? contentUpdateKind,
-        ExportBatch? batch,
         CancellationToken token)
     {
         var mapper = new EntityMapper(configuration);
@@ -86,26 +64,13 @@ internal static class EntityExportMapping
                 cultures = siteCultures;
             }
 
-            MappedEntity mapped;
-            try
-            {
-                mapped = await mapper.MapAsync(
-                    source,
-                    mapping,
-                    operation,
-                    version,
-                    contentUpdateKind: contentUpdateKind,
-                    publishedCultures: cultures);
-            }
-            catch (Exception error) when (batch is { Recovering: true } &&
-                                          error is InvalidOperationException or ArgumentException or FormatException)
-            {
-                // A failed mapper must never turn a published page into an availability removal.
-                batch.MappingErrors.Add(entry.Key, error);
-                unmapped.Add(entry.Key);
-                continue;
-            }
-
+            MappedEntity mapped = await mapper.MapAsync(
+                source,
+                mapping,
+                operation,
+                version,
+                contentUpdateKind: contentUpdateKind,
+                publishedCultures: cultures);
             operation.ClaimIdentity(mapping.EntityType, mapped.Id, mapped.NodeKey);
 
             if (mapped.Entity is Content or Product)
