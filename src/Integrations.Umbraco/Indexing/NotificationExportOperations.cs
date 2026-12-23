@@ -110,6 +110,7 @@ internal sealed class NotificationExportOperations(
                     clients,
                     tracker,
                     EntityExportRequests.Reconcile(configuration, removals, rebuild ? version : null),
+                    batch?.Ownership,
                     token);
             }
         }

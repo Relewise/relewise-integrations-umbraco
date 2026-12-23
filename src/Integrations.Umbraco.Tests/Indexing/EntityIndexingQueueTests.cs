@@ -1065,6 +1065,163 @@ public class EntityIndexingQueueTests
             It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RoleReadFailuresKeepTheBranchUntilTheNextSuccessfulPoll(bool failOnArrival)
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        var reads = 0;
+        roles.SetupGet(value => value.CurrentServerRole).Returns(() => Interlocked.Increment(ref reads) switch
+        {
+            1 when !failOnArrival => ServerRole.Subscriber,
+            1 or 2 => throw new InvalidOperationException("Role lookup failed"),
+            _ => ServerRole.Single
+        });
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        var branch = new ExportChange(Guid.NewGuid(), ExportChangeImpact.RefreshWithDescendants);
+        var scheduled = new TaskCompletionSource<Func<CancellationToken, Task>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Queue.Setup(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()))
+            .Callback<Func<CancellationToken, Task>>(scheduled.SetResult);
+
+        fixture.Writer.EnqueueChanges([branch]);
+        Func<CancellationToken, Task> flush = await scheduled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await flush(CancellationToken.None);
+        await stopping.CancelAsync();
+
+        Assert.Equal(branch, Assert.Single(Assert.Single(fixture.Batches)));
+        fixture.Queue.Verify(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task DemotionCancelsAnInFlightAutomaticWriteAndRequeuesItsKey()
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.SchedulingPublisher);
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var key = Guid.NewGuid();
+        var attempts = 0;
+        var completed = 0;
+        fixture.Operations.Setup(value =>
+                value.ApplyChangesAsync(It.IsAny<ExportBatch>(), It.IsAny<CancellationToken>()))
+            .Returns<ExportBatch, CancellationToken>(async (batch, token) =>
+            {
+                Assert.Equal(key, Assert.Single(batch.Changes).Id);
+                if (++attempts == 1)
+                {
+                    started.SetResult();
+                    await Task.Delay(TimeSpan.FromSeconds(15), token);
+                }
+
+                completed++;
+            });
+
+        fixture.Writer.EnqueueChanges([Refresh(key)]);
+        Task first = fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
+        await first.WaitAsync(TimeSpan.FromSeconds(4));
+        Assert.Equal(0, completed);
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
+        await stopping.CancelAsync();
+        Assert.Equal(2, attempts);
+        Assert.Equal(1, completed);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task DemotionBeforeDeliveryPreservesOnlyUnconfirmedPages(int successfulRequests)
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        MappedEntity[] entities = [.. Enumerable.Range(0, 3).Select(index =>
+            new MappedEntity(Guid.NewGuid(), "article", $"id-{index}", new Product($"id-{index}"), synchronize: true))];
+        var tracker = new Mock<ITracker>();
+        tracker.SetupGet(value => value.BatchSize).Returns(2);
+        tracker.Setup(value => value.TrackAsync(It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()))
+            .Callback(() => roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber))
+            .Returns(Task.CompletedTask);
+        List<Guid> resumed = [];
+        var first = true;
+        fixture.Operations.Setup(value =>
+                value.ApplyChangesAsync(It.IsAny<ExportBatch>(), It.IsAny<CancellationToken>()))
+            .Returns<ExportBatch, CancellationToken>((batch, token) =>
+            {
+                if (!first)
+                {
+                    resumed.AddRange(batch.Changes.Select(item => item.Id));
+                    return Task.CompletedTask;
+                }
+
+                first = false;
+                if (successfulRequests == 0)
+                    roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
+
+                return ExportBatch.SendAsync(tracker.Object, entities, [], batch, token);
+            });
+
+        fixture.Writer.EnqueueChanges(entities.Select(entity => Refresh(entity.NodeKey)));
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        tracker.Verify(value => value.TrackAsync(It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()),
+            Times.Exactly(successfulRequests));
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.SchedulingPublisher);
+        await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
+        await stopping.CancelAsync();
+        Assert.Equal(entities.Skip(successfulRequests).Select(entity => entity.NodeKey), resumed);
+    }
+
+    [Fact]
+    public async Task InterruptedManualRecoveryKeepsTheFailedPageUntilConfirmed()
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        var key = Guid.NewGuid();
+        var attempts = 0;
+        var content = Mock.Of<IContentService>();
+        var tracker = new Mock<ITracker>();
+        var entity = new MappedEntity(key, "article", "sku", new Product("sku"), synchronize: true);
+        fixture.Operations.Setup(value =>
+                value.ApplyChangesAsync(It.IsAny<ExportBatch>(), It.IsAny<CancellationToken>()))
+            .Returns<ExportBatch, CancellationToken>((batch, token) =>
+            {
+                if (++attempts == 1)
+                    return Task.FromException(new TimeoutException());
+
+                if (attempts == 2)
+                    roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
+
+                return ExportBatch.SendAsync(tracker.Object, [entity], [], batch, token);
+            });
+
+        fixture.Writer.EnqueueChanges([Refresh(key)]);
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            fixture.Writer.RecoverAsync(content, CancellationToken.None));
+        tracker.Verify(value => value.TrackAsync(It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await stopping.CancelAsync();
+        Assert.Equal(3, attempts);
+        tracker.Verify(value => value.TrackAsync(It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     private static ExportChange Refresh(Guid key)
     {
         return new ExportChange(key, ExportChangeImpact.Refresh, true);

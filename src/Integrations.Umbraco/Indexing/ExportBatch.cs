@@ -24,6 +24,7 @@ internal sealed class ExportBatch(ExportChange[] changes)
         return new ExportBatch(changes) { Prepared = documents };
     }
 
+    public CacheExportOwnership? Ownership { get; init; }
     public bool Recovering { get; init; }
     public Dictionary<Guid, Exception> MappingErrors { get; } = new();
     public IEnumerable<Guid>? Remaining { get; private set; }
@@ -66,6 +67,7 @@ internal sealed class ExportBatch(ExportChange[] changes)
 
             List<Trackable> updates = EntityExportRequests.Updates(new ArraySegment<MappedEntity>(
                 entities, start, end - start));
+            batch?.Ownership?.Check();
             await tracker.TrackAsync(updates, token);
             start = end;
 

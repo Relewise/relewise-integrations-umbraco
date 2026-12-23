@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
-using Umbraco.Cms.Core.Sync;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
@@ -29,21 +28,28 @@ internal sealed class FailedExportBuffer(ILogger logger)
         try
         {
             token.ThrowIfCancellationRequested();
-            await indexing.ApplyChangesAsync(batch, token);
-        }
-        catch
-        {
-            if (batch.Remaining == null)
+            if (batch.Ownership == null)
             {
-                RememberChanges(batch.Changes);
+                await indexing.ApplyChangesAsync(batch, token);
             }
             else
             {
+                await batch.Ownership.ApplyAsync(indexing, batch, token);
+            }
+        }
+        catch
+        {
+            ExportChange[] pending = batch.Changes;
+            if (batch.Remaining != null)
+            {
                 CompleteChanges(batch);
-                RememberChanges(batch.Remaining.Select(key =>
-                    new ExportChange(key, ExportChangeImpact.Refresh)));
+                pending = [.. batch.Remaining.Select(key => new ExportChange(key, ExportChangeImpact.Refresh))];
             }
 
+            if (!token.IsCancellationRequested && batch.Ownership?.TryDefer(pending) == true)
+                return;
+
+            RememberChanges(pending);
             throw;
         }
 
@@ -200,7 +206,7 @@ internal sealed class FailedExportBuffer(ILogger logger)
 
         foreach (Guid[] batch in _changes.Keys.ToArray().Chunk(batchSize))
         {
-            if (policy != null && policy.Role is not (ServerRole.Single or ServerRole.SchedulingPublisher))
+            if (policy != null && !policy.IsOwner)
             {
                 errors.Add(new InvalidOperationException("Only the Umbraco publisher can recover cache exports."));
                 break;
@@ -213,7 +219,11 @@ internal sealed class FailedExportBuffer(ILogger logger)
                 if (pending.Length == 0)
                     return Task.CompletedTask;
 
-                var changes = new ExportBatch(CurrentChanges(content, pending, token)) { Recovering = true };
+                var changes = new ExportBatch(CurrentChanges(content, pending, token))
+                {
+                    Recovering = true,
+                    Ownership = policy == null ? null : new CacheExportOwnership(policy)
+                };
                 return ApplyAsync(indexing, changes, token);
             });
         }

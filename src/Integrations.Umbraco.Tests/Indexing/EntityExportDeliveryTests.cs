@@ -9,6 +9,7 @@ using Relewise.Client.Requests.Queries;
 using Relewise.Client.Responses;
 using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
+using Umbraco.Cms.Core.Sync;
 using Content = Relewise.Client.DataTypes.Content;
 
 namespace Relewise.Integrations.Umbraco.Tests.Indexing;
@@ -28,6 +29,29 @@ public class EntityExportDeliveryTests
         Assert.Contains("reused-id", payload);
         Assert.Contains("rwUmbracoNodeKey", payload);
         Assert.Contains(deleted.NodeKey.ToString("D"), payload);
+    }
+
+    [Fact]
+    public async Task DemotionDuringAvailabilityQueryPreventsTheFollowingWrite()
+    {
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.SchedulingPublisher);
+        var ownership = new CacheExportOwnership(new ContentCacheExportPolicy(roles.Object));
+        var reader = new Mock<IDataAccessor>();
+        reader.Setup(value => value.QueryAsync(It.IsAny<ContentQuery>(), It.IsAny<CancellationToken>()))
+            .Callback(() => roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber))
+            .ReturnsAsync(new ContentDetailsCollectionResponse([new ContentResultDetails("entity")], 1));
+        var clients = new Mock<IRelewiseClientFactory>();
+        clients.Setup(value => value.GetClient<IDataAccessor>(It.IsAny<string>())).Returns(reader.Object);
+        var tracker = new Mock<ITracker>();
+        var request = new EntityReconciliationRequest(
+            typeof(Content), new FilterCollection(new ContentIdFilter("entity")), Synchronize: true, Delete: false);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => EntityExportDelivery.ReconcileAsync(
+            clients.Object, tracker.Object, [request], ownership, CancellationToken.None));
+
+        reader.Verify(value => value.QueryAsync(It.IsAny<ContentQuery>(), It.IsAny<CancellationToken>()), Times.Once);
+        tracker.VerifyNoOtherCalls();
     }
 
     [Fact]

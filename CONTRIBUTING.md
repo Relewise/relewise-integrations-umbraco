@@ -144,6 +144,11 @@ Use an isolated dataset and a staging topology matching Live. Keep the two tests
    each final title with the CMS. Count tracking requests and occurrences of each key in the
    update payloads. A short uninterrupted burst should fit in two batches. Slower bursts may
    cross the quiet period or maximum wait and produce additional requests.
+7. Simulate a role lookup failure while the subscriber is waiting for promotion. Verify that
+   polling resumes without another edit. On the publisher, change roles during mapping and
+   while a tracking request is pending. Count canceled attempts separately from accepted
+   writes and verify that the new owner delivers current content. Repeat with a partial batch
+   and check that the interrupted writer resumes only unconfirmed pages.
 
 On hosted Cloud, inspect each instance's logs and repeat the transfer after a restart.
 A local shared-database test cannot verify the platform's routing, Redis or restart behavior.

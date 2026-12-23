@@ -91,8 +91,8 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
-            ServerRole role = cachePolicy?.Role ?? ServerRole.Single;
-            if (role == ServerRole.Subscriber)
+            ServerRole? role = cachePolicy == null ? ServerRole.Single : cachePolicy.Role;
+            if (role is null or ServerRole.Subscriber)
             {
                 RememberSubscriberChanges(snapshot);
                 return;
@@ -122,6 +122,12 @@ internal sealed class EntityIndexingQueue(
             _tail.Add(change);
     }
 
+    private void DeferChanges(ExportChange[] changes)
+    {
+        lock (_sync)
+            RememberSubscriberChanges(changes);
+    }
+
     private void RememberSubscriberChanges(ExportChange[] changes)
     {
         if (_subscriber == null)
@@ -146,7 +152,7 @@ internal sealed class EntityIndexingQueue(
                 lock (_sync)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (cachePolicy!.Role is ServerRole.Single or ServerRole.SchedulingPublisher)
+                    if (cachePolicy!.IsOwner)
                     {
                         AppendChanges(subscriber.Take());
                     }
@@ -245,7 +251,7 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
-            if (_subscriber != null && cachePolicy?.Role is ServerRole.Single or ServerRole.SchedulingPublisher)
+            if (_subscriber != null && cachePolicy?.IsOwner == true)
                 AppendChanges(_subscriber.Take());
 
             _tail = null;
@@ -448,15 +454,18 @@ internal sealed class EntityIndexingQueue(
                 case Changes changes:
                     // Recheck ownership after startup or a role change. Explicit exports and local
                     // deletion notifications do not depend on distributed cache ownership.
-                    ServerRole role = cachePolicy?.Role ?? ServerRole.Single;
+                    ServerRole? role = cachePolicy == null ? ServerRole.Single : cachePolicy.Role;
                     if (role is ServerRole.Single or ServerRole.SchedulingPublisher)
                     {
-                        await _failed.ApplyAsync(indexing, new ExportBatch(changes.Items), token);
+                        var batch = new ExportBatch(changes.Items)
+                        {
+                            Ownership = cachePolicy == null ? null : new CacheExportOwnership(cachePolicy, DeferChanges)
+                        };
+                        await _failed.ApplyAsync(indexing, batch, token);
                     }
-                    else if (role == ServerRole.Subscriber)
+                    else if (role is null or ServerRole.Subscriber)
                     {
-                        lock (_sync)
-                            RememberSubscriberChanges(changes.Items);
+                        DeferChanges(changes.Items);
                     }
                     else if (role == ServerRole.Unknown)
                     {

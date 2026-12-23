@@ -41,15 +41,25 @@ internal static class EntityExportDelivery
     public static Trackable DeleteIdentity(Type type, string id) =>
         Administrative(type, new FilterCollection(IdentityFilter(type, id)), delete: true, enable: false);
 
+    public static Task ReconcileAsync(
+        IRelewiseClientFactory clients,
+        ITracker tracker,
+        IEnumerable<EntityReconciliationRequest> requests,
+        CancellationToken token) =>
+        ReconcileAsync(clients, tracker, requests, ownership: null, token);
+
     public static async Task ReconcileAsync(
         IRelewiseClientFactory clients,
         ITracker tracker,
         IEnumerable<EntityReconciliationRequest> requests,
+        CacheExportOwnership? ownership,
         CancellationToken token)
     {
         var actions = new List<Trackable>();
         foreach (EntityReconciliationRequest request in requests)
         {
+            ownership?.Check();
+
             // A permanent deletion removes the entity itself; no page-availability update is needed first.
             if (!(request.Synchronize && request.Delete) &&
                 (request.EntityType == typeof(Content) || request.EntityType == typeof(Product)))
@@ -68,6 +78,7 @@ internal static class EntityExportDelivery
                 }
                 else if (updates.Count > 0)
                 {
+                    ownership?.Check();
                     await tracker.TrackAsync(updates, token);
                 }
             }
@@ -80,6 +91,7 @@ internal static class EntityExportDelivery
 
         if (actions.Count > 0)
         {
+            ownership?.Check();
             await tracker.TrackAsync(actions, token);
         }
     }

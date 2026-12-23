@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Umbraco.Cms.Core.Configuration.Models;
 using Umbraco.Cms.Core.Sync;
@@ -10,14 +11,37 @@ namespace Relewise.Integrations.Umbraco.Indexing;
 internal sealed class ContentCacheExportPolicy(
     IServerRoleAccessor roles,
     TimeProvider? clock = null,
-    IOptions<GlobalSettings>? settings = null)
+    IOptions<GlobalSettings>? settings = null,
+    ILogger<ContentCacheExportPolicy>? logger = null)
 {
     private static readonly TimeSpan QuietPeriod = TimeSpan.FromMilliseconds(350);
     private static readonly TimeSpan MaximumWait = TimeSpan.FromSeconds(10);
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private long _lastChange;
+    private int _lookupFailed;
 
-    public ServerRole Role => roles.CurrentServerRole;
+    public ServerRole? Role
+    {
+        get
+        {
+            try
+            {
+                ServerRole role = roles.CurrentServerRole;
+                Volatile.Write(ref _lookupFailed, 0);
+                return role;
+            }
+            catch (Exception error)
+            {
+                if (Interlocked.Exchange(ref _lookupFailed, 1) == 0)
+                    logger?.LogWarning(error, "Unable to verify the Umbraco server role. Deferring cache exports.");
+
+                // A failed lookup grants no ownership. Keep recent keys under the normal retention limit.
+                return null;
+            }
+        }
+    }
+
+    public bool IsOwner => Role is ServerRole.Single or ServerRole.SchedulingPublisher;
 
     public TimeSpan Retention
     {

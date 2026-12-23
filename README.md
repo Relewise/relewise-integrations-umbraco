@@ -209,6 +209,17 @@ configured Umbraco stale server timeout plus one server registration interval
 and ten seconds. With the default two-minute timeout and one-minute interval,
 this is three minutes and ten seconds.
 
+The integration checks ownership before each automatic cache write and
+monitors the role while a batch runs. If the role changes or a lookup fails,
+it requests cancellation and defers unconfirmed changes. A failed role lookup
+does not clear the recent keys. An interrupted manual recovery can be retried
+on that instance once it owns exports again. Explicit exports and local
+permanent deletions do not depend on the cache publisher role.
+
+Cancellation cannot undo a write already accepted by Relewise. If the previous
+publisher finishes a delayed request after handover, verify the affected pages
+and republish any stale content.
+
 A promoted instance cannot know which writes the previous publisher completed.
 It can repeat recent writes and increase consumption during failover. After
 a restart, a capacity warning or a longer outage, check the dataset. Republish
