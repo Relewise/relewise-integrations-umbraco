@@ -9,19 +9,13 @@ using Microsoft.Extensions.Logging;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
 using Relewise.Client.Extensions;
-using Relewise.Client.Requests;
-using Relewise.Client.Requests.Conditions;
-using Relewise.Client.Requests.Filters;
 using Relewise.Integrations.Umbraco.Mapping;
-using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Services.Navigation;
 using Umbraco.Cms.Core.Web;
-using static Relewise.Integrations.Umbraco.Indexing.EntityExportDelivery;
-using Content = Relewise.Client.DataTypes.Content;
 using PublicAccess = Umbraco.Cms.Core.Constants.Conventions.PublicAccess;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
@@ -32,86 +26,15 @@ internal sealed class NotificationExportOperations(
     IServiceScopeFactory scopeFactory,
     RelewiseUmbracoConfiguration configuration,
     ILogger<NotificationExportOperations> logger,
-    TimeProvider? clock = null) : IEntityIndexingOperations
+    TimeProvider? clock = null) : EntityIndexingOperations(scopeFactory, clock)
 {
-    private long _lastAutomaticVersion;
-    private long _lastExportVersion;
-
-    public Task ExportAsync(
-        IEnumerable<Guid> keys,
-        ContentUpdate.UpdateKind? contentUpdateKind = null,
-        long? feedVersion = null,
-        CancellationToken token = default)
-    {
-        return RunAsync(keys, rebuild: false, permanentlyDelete: false, contentUpdateKind, feedVersion, token: token);
-    }
-
-    public Task RebuildAsync(bool permanentlyDelete = false, CancellationToken token = default)
-    {
-        return RunAsync([], rebuild: true, permanentlyDelete: permanentlyDelete, token: token);
-    }
-
-    public Task ApplyChangesAsync(ExportChange[] changes, CancellationToken token)
-    {
-        return RunAsync([], rebuild: false, permanentlyDelete: false, changes: changes, token: token);
-    }
-
-    public async Task DeleteAsync(
-        IEnumerable<DeletedEntity> deleted,
-        CancellationToken token)
-    {
-        DeletedEntity[] snapshots = [.. deleted];
-
-        if (snapshots.Length == 0)
-        {
-            return;
-        }
-
-        token.ThrowIfCancellationRequested();
-
-        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
-
-        var clients = scope.ServiceProvider.GetRequiredService<IRelewiseClientFactory>();
-        var tracker = clients.GetClient<ITracker>(Constants.ClientNames.Integration);
-
-        var actions = new List<Trackable>();
-
-        foreach (DeletedEntity entity in snapshots)
-        {
-            if (entity.Synchronize)
-            {
-                actions.Add(DeleteIdentity(entity.EntityType, entity.Id));
-            }
-            else if (entity.EntityType == typeof(Content) || entity.EntityType == typeof(Product))
-            {
-                var filters = new FilterCollection(
-                    DataFilter(
-                        entity.EntityType,
-                        RelewiseDataKeys.NodeKey,
-                        new EqualsCondition(entity.NodeKey.ToString("D"))));
-
-                await MarkUnavailableAsync(
-                    clients.GetClient<IDataAccessor>(Constants.ClientNames.Integration),
-                    tracker,
-                    entity.EntityType,
-                    filters,
-                    token);
-            }
-        }
-
-        if (actions.Count > 0)
-        {
-            await tracker.TrackAsync(actions, token);
-        }
-    }
-
-    private async Task RunAsync(
+    protected override async Task RunAsync(
         IEnumerable<Guid> keys,
         bool rebuild,
         bool permanentlyDelete,
         ContentUpdate.UpdateKind? contentUpdateKind = null,
         long? feedVersion = null,
-        ExportChange[]? changes = null,
+        ExportBatch? batch = null,
         CancellationToken token = default)
     {
         if (!configuration.Mappings.HasExports)
@@ -126,7 +49,7 @@ internal sealed class NotificationExportOperations(
 
         try
         {
-            await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
+            await using AsyncServiceScope scope = ScopeFactory.CreateAsyncScope();
             IServiceProvider services = scope.ServiceProvider;
 
             using UmbracoContextReference context = services
@@ -134,20 +57,19 @@ internal sealed class NotificationExportOperations(
                 .EnsureUmbracoContext();
 
             var clients = services.GetRequiredService<IRelewiseClientFactory>();
-            var tracker = clients.GetClient<ITracker>(Constants.ClientNames.Integration);
+            ITracker tracker = IntegrationTransport.GetTracker(clients, services);
             HashSet<Guid> requested = [.. keys];
             (ExportSourceBatch collected, HashSet<Guid> aggregateChildren) = await CollectAsync(
                 services,
                 context.UmbracoContext,
                 requested,
-                changes,
+                batch?.Changes,
                 rebuild,
                 token);
             requested.UnionWith(collected.Keys);
             await using var operation = new MappingOperation(services, token) { FullRebuild = rebuild };
 
-            long version = feedVersion ?? NextVersion();
-            _lastExportVersion = version;
+            long version = NextVersion(feedVersion);
 
             string[] siteCultures = (await services.GetRequiredService<ILanguageService>().GetAllAsync())
                 .Select(language => language.IsoCode)
@@ -166,15 +88,6 @@ internal sealed class NotificationExportOperations(
             HashSet<Guid> unmapped = mappedBatch.Unmapped;
             mappedCount = desired.Length;
 
-            List<Trackable> updates = EntityExportRequests.Updates(desired);
-
-            if (updates.Count > 0)
-            {
-                await tracker.TrackAsync(updates, token);
-            }
-
-            token.ThrowIfCancellationRequested();
-
             // Only a completed full export may reconcile entities missing from its version.
             Guid[] unavailable =
             [
@@ -183,20 +96,20 @@ internal sealed class NotificationExportOperations(
                     .Except(aggregateChildren)
             ];
 
+            await ExportBatch.SendAsync(tracker, desired, unavailable, batch, token);
+            token.ThrowIfCancellationRequested();
+
             if (rebuild || unavailable.Length > 0)
             {
                 (Guid[] Keys, bool Delete)[] removals = rebuild
                     ? [(Keys: unavailable, Delete: permanentlyDelete)]
-                    :
-                    [
-                        .. unavailable.GroupBy(key => services.GetRequiredService<IContentService>()
-                                .GetById(key) == null)
-                            .Select(group => (Keys: group.ToArray(), Delete: group.Key))
-                    ];
+                    : ResolveRemovals(services.GetRequiredService<IContentService>(), unavailable, token);
 
                 await EntityExportDelivery.ReconcileAsync(
                     clients,
+                    tracker,
                     EntityExportRequests.Reconcile(configuration, removals, rebuild ? version : null),
+                    batch?.Ownership,
                     token);
             }
         }
@@ -235,13 +148,23 @@ internal sealed class NotificationExportOperations(
         foreach (ExportChange change in changes ?? [])
         {
             keys.Add(change.Id);
-            if (change.Impact != ExportChangeImpact.Refresh && contentService.GetById(change.Id) is { } editable)
+            if (change.Impact == ExportChangeImpact.Refresh)
+                continue;
+
+            token.ThrowIfCancellationRequested();
+            if (navigation.TryGetDescendantsKeys(change.Id, out IEnumerable<Guid> descendants))
             {
+                keys.UnionWith(descendants);
+            }
+            else if (contentService.GetById(change.Id) is { } editable)
+            {
+                // Recycled branches can disappear from navigation before we receive the refresh.
                 IncludeDescendants(contentService, editable.Id, keys, token);
             }
         }
 
-        foreach (Guid key in keys.ToArray())
+        bool hasVariants = configuration.Mappings.HasEntityType(typeof(ProductVariant));
+        foreach (Guid key in hasVariants ? keys.ToArray() : Array.Empty<Guid>())
         {
             IPublishedContent? node = context.Content?.GetById(key);
             if (node != null && configuration.Mappings.TryGetMapping(
@@ -260,7 +183,7 @@ internal sealed class NotificationExportOperations(
                     keys.Add(parent.Key);
                 }
             }
-            else if (node == null && services.GetRequiredService<IContentService>().GetById(key) is { } editable &&
+            else if (node == null && contentService.GetById(key) is { } editable &&
                      configuration.Mappings.TryGetMapping(editable.ContentType.Alias, out MappingDefinition? removed) &&
                      removed.EntityType == typeof(ProductVariant) && context.Content?.GetById(editable.ParentId) is
                      { } parent)
@@ -332,20 +255,5 @@ internal sealed class NotificationExportOperations(
             token.ThrowIfCancellationRequested();
             keys.UnionWith(content.GetPagedDescendants(parentId, page++, pageSize, out total).Select(node => node.Key));
         } while ((long)page * pageSize < total);
-    }
-
-    private long NextVersion()
-    {
-        long now = (clock ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds();
-
-        // This system serializes operations; clock resolution must not reuse an export marker.
-        _lastAutomaticVersion = Math.Max(now, _lastAutomaticVersion + 1);
-
-        if (_lastAutomaticVersion == _lastExportVersion)
-        {
-            _lastAutomaticVersion++;
-        }
-
-        return _lastAutomaticVersion;
     }
 }

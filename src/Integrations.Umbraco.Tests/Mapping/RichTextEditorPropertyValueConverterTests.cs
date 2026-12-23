@@ -107,7 +107,7 @@ public class RichTextEditorPropertyValueConverterTests
     {
         private readonly Dictionary<Type, ICollectionBuilder> _collections = new();
         public IServiceCollection Services => services;
-        public IConfiguration Config => throw new NotSupportedException();
+        public IConfiguration Config { get; } = new ConfigurationBuilder().Build();
         public TypeLoader TypeLoader => throw new NotSupportedException();
         public ILoggerFactory BuilderLoggerFactory => throw new NotSupportedException();
         public IProfiler Profiler => throw new NotSupportedException();

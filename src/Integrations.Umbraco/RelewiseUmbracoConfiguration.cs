@@ -20,6 +20,7 @@ namespace Relewise.Integrations.Umbraco;
 /// </summary>
 public class RelewiseUmbracoConfiguration
 {
+    internal IntegrationRetryOptions IntegrationRetries { get; }
     internal MappingCollection Mappings { get; }
     internal IExportSystemConfiguration? ExportSystemConfiguration { get; }
     private readonly HashSet<string> _trackableDocTypes;
@@ -29,17 +30,19 @@ public class RelewiseUmbracoConfiguration
     public RelewiseUmbracoConfiguration(IServiceProvider provider)
 #pragma warning restore 1591
     {
+        var configuration = provider.GetService<IConfiguration>();
         var options = new RelewiseUmbracoOptionsBuilder
         {
-            UseContentKeysAsIds =
-                provider.GetService<IConfiguration>()?.GetValue<bool>("Relewise:Umbraco:UseContentKeysAsIds") ?? false
+            UseContentKeysAsIds = configuration?.GetValue<bool>("Relewise:Umbraco:UseContentKeysAsIds") ?? false
         };
+        configuration?.GetSection(Constants.IntegrationRetries).Bind(options.IntegrationRetries);
 
         foreach (Configure configure in provider.GetServices<Configure>())
         {
             configure(options, provider);
         }
 
+        IntegrationRetries = options.IntegrationRetries;
         UseContentKeysAsIds = options.UseContentKeysAsIds;
 
         var mappings =

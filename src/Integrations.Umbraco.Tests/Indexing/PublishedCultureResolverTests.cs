@@ -71,11 +71,12 @@ public class PublishedCultureResolverTests
     }
 
     [Fact]
-    public void UnknownNavigationDoesNotExportVaryingContent()
+    public void UnknownNavigationExcludesBothInvariantAndVaryingContent()
     {
         var resolver = new PublishedCultureResolver(Mock.Of<IDocumentNavigationQueryService>(), cache: null);
 
         Assert.Empty(resolver.Resolve(Node(Guid.NewGuid(), "en-US")));
+        Assert.Empty(resolver.Resolve(Node(Guid.NewGuid())));
     }
 
     private static IPublishedContent Node(Guid key, params string[] cultures)

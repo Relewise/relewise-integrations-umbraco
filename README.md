@@ -156,6 +156,175 @@ consent policy. The default locator returns `User.Anonymous()` and creates no vi
 cookies. Search and automatic views share the request-scoped locator. See
 [identity and tracking](docs/search.md#identity-access-and-tracking).
 
+## Umbraco Cloud content transfers
+
+[Umbraco Deploy suppresses publish notifications on the receiving site](https://docs.umbraco.com/umbraco-deploy/extending/handling-cache-refresher-notifications).
+If you use Core's notification-based exports, add this setting to the receiving
+site's `appsettings.json` and restart the site.
+
+```json
+{
+    "Relewise": {
+        "Umbraco": {
+            "UseContentCacheNotifications": true
+        }
+    }
+}
+```
+
+This switches automatic exports to content cache refreshes for both transfers
+and normal edits. The setting defaults to false and does not change indexing
+through `ConfigureSearch()`.
+
+On a load-balanced site, set `UseContentCacheNotifications` to `true` on
+**all instances**. The integration checks Umbraco's server role. A single
+server or scheduling publisher exports refreshes. Subscribers retain recent
+refreshes locally without sending them to Relewise.
+During startup, refreshes wait in the same bounded replay window as subscriber
+changes. If this instance becomes a subscriber, those copies expire normally.
+If the window closes before the first election, check the warning log and run
+**Export all mapped entities** on the publisher.
+
+If you [load balance the backoffice](https://docs.umbraco.com/umbraco-cms/run-in-production/infrastructure-and-ops/server-setup/load-balancing/load-balancing-backoffice)
+and pin several instances to `SchedulingPublisher`, choose one to export
+refreshes. Set `Relewise:Umbraco:DisableContentCacheExports` to `true` on the
+other publishers. Keep the chosen instance running and receiving refreshes.
+This manual selection has no automatic failover. Permanent deletions still
+run on the editing server, which receives each deleted page's identity.
+
+[Umbraco Cloud load balancing](https://docs.umbraco.com/umbraco-cloud/optimize-and-maintain-your-site/optimize-performance/load-balancing)
+can run several instances of one environment. Check the effective roles and
+per-instance logs on a load-balanced staging environment before enabling
+automatic cache exports on Live. Several active publishers can send the same
+update. If settings apply to every instance, setting `DisableContentCacheExports`
+on the environment disables cache exports everywhere. If you cannot select
+one exporter, verify the hosting configuration with your provider before
+enabling this on Live.
+
+**Automatic role changes.** If Umbraco promotes a subscriber to scheduling
+publisher or single server, the integration queues recent page keys from
+that instance and reads their current published state. It checks the role
+every two seconds while keys are pending. It keeps up to 10,000 distinct
+keys in memory, favoring the latest changes. Each key expires after the
+configured Umbraco stale server timeout plus one server registration interval
+and ten seconds. With the default two-minute timeout and one-minute interval,
+this is three minutes and ten seconds.
+
+The integration checks ownership before each automatic cache write and
+monitors the role while a batch runs. If ownership is lost or uncertain, it
+requests cancellation and queues unconfirmed changes for replay. A newer
+edit to the same page can share the replay, preserving any branch refresh.
+
+If interrupted publisher work expires, the integration logs a warning.
+Run **Export all mapped entities** from the Relewise dashboard after fixing
+the problem. Ordinary subscriber copies expire without a warning.
+Explicit exports and local permanent deletions do not depend on the cache
+publisher role.
+
+Cancellation cannot undo a write already accepted by Relewise. If the previous
+publisher finishes a delayed request after handover, verify the affected pages
+and republish any stale content.
+
+A promoted instance cannot know which writes the previous publisher completed.
+It can repeat recent writes and increase consumption, especially if a manual
+export overlaps the handover. Replay requires a surviving instance that
+received the refreshes and whose role changes automatically.
+
+After a restart, a capacity warning or a longer outage, check the Dataset.
+Republish affected pages or run **Export all mapped entities** if the affected
+set is unknown. Verify permanent deletions separately.
+
+Cache exports wait for 350 ms without a new notification, up to ten seconds
+per burst. This lets the integration combine changes for the same key while
+Umbraco processes a distributed batch. The limit covers batching only.
+Startup, role election and worker availability can add time. Changes arriving
+after processing starts can trigger further exports. Consecutive single-page
+deletions can share a request in groups of up to 100. Branch refreshes
+and publication changes also refresh descendants so their URLs and visibility
+follow the parent. Other node refreshes update only that page.
+
+### Integration retries and recovery
+
+By default, the integration tracker retries a request up to twice on connection
+errors, HTTP 408, 429 and 5xx. It uses exponential backoff with jitter and
+honors `Retry-After` within the tracker timeout. A lost response can result
+in duplicate writes and extra consumption. Behavioral tracking, data queries
+and custom HTTP clients keep their existing policies.
+
+To allow one retry per request, set `MaxRetryAttempts` in `appsettings.json`
+and restart the site.
+
+```json
+{
+  "Relewise": {
+    "Umbraco": {
+      "IntegrationRetries": {
+        "MaxRetryAttempts": 1
+      }
+    }
+  }
+}
+```
+
+`MaxRetryAttempts` counts additional attempts per HTTP request. It defaults to
+`2`. Set it to `0` to disable automatic retries. To override the configuration
+in the `AddRelewise` callback, set `options.IntegrationRetries.MaxRetryAttempts`.
+
+### After an export fails
+
+If automatic delivery fails after the configured retries, check the application
+logs and correct the cause. In the receiving environment, open the Relewise
+dashboard and select **Export all mapped entities**. This sends all published
+mapped data, so it can repeat successful writes and increase consumption.
+The integration does not keep a list of failed requests for later retry.
+
+A mapping error on any page can stop a full export, even if the page you
+wanted to recover maps correctly. Check the logs, correct the failing mapping
+or source data and rerun the export.
+
+A normal export reconciles availability without permanently deleting missing
+entities. Verify failed deletions separately. Only use **Maintenance** →
+**Export and permanently delete missing entities** when you intend to remove
+all missing entities covered by eligible mappings. Check the published data
+and eligible document types first.
+
+When using Umbraco Search, upgrade the Search and Core packages together.
+An older Search package can still load with the updated Core but uses its
+original delivery and deletion logic.
+
+Permanent deletion of an integration-managed entity requires both the
+captured entity ID and the original `rwUmbracoNodeKey`. This protects a new
+page that reuses a business ID. Run a full export to populate this metadata
+on currently mapped pages. Review older records for pages already removed
+from Umbraco separately before deleting them. For externally managed content
+and products, the integration looks up affected pages in groups and patches
+their availability.
+
+If Umbraco rejects a background job, the integration tries to schedule it
+twice more. These attempts do not contact Relewise. After a restart or
+capacity warning, check the dataset and run a full export if needed.
+Rerun failed explicit exports and rebuilds directly.
+
+### Verifying transferred content
+
+1. If earlier transfers were missed, select **Export all mapped entities** once
+   in the receiving site's Relewise dashboard.
+2. Change a mapped page's title on the source site and transfer it. Confirm
+   the receiving site shows the new published title in the expected language.
+3. In My Relewise, open the receiving site's Dataset and check the same page
+   and language. The title should update without another manual export.
+   If it stays stale, check the [troubleshooting guide](docs/validation-and-troubleshooting.md#diagnose-common-symptoms).
+
+Check the receiving site when removing pages. A transfer of the remaining
+content does not tell Relewise to remove a page still published on that site.
+Unpublish or remove it on the receiving site and verify the corresponding
+item in My Relewise.
+
+After restoring a branch from the recycle bin, check the published site as
+well as the editor. If children are still missing, republish the affected
+pages or force a branch republish after reviewing any pending drafts.
+Relewise follows the published cache and does not export draft values.
+
 ## Content IDs across environments
 
 Numeric Umbraco node IDs are the default Relewise IDs. Set

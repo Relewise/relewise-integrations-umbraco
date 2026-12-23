@@ -2,6 +2,10 @@ namespace Relewise.Integrations.Umbraco;
 
 internal static class Constants
 {
+    public const string IntegrationRetries = "Relewise:Umbraco:IntegrationRetries";
+    public const string UseContentCacheNotifications = "Relewise:Umbraco:UseContentCacheNotifications";
+    public const string DisableContentCacheExports = "Relewise:Umbraco:DisableContentCacheExports";
+
     public static class ClientNames
     {
         public const string Integration = "Relewise_UmbracoClientName";

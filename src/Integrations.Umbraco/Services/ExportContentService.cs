@@ -41,9 +41,8 @@ internal class ExportContentService(
     {
         try
         {
-            return services.GetRequiredService<IRelewiseClientFactory>()
-                .GetClient<ITracker>(
-                    Constants.ClientNames.Integration);
+            var clients = services.GetRequiredService<IRelewiseClientFactory>();
+            return IntegrationTransport.GetTracker(clients, services);
         }
         catch (InvalidOperationException) { return null; }
         catch (ArgumentException) { return null; }

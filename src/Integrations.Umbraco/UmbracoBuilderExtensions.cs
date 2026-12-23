@@ -2,6 +2,7 @@
 
 #pragma warning disable CS0618
 using System;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Relewise.Client.Extensions.DependencyInjection;
@@ -48,6 +49,15 @@ public static class UmbracoBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
 
+        builder.Services.AddOptions<IntegrationRetryOptions>()
+            .Configure<RelewiseUmbracoConfiguration>((options, configuration) =>
+                options.MaxRetryAttempts = configuration.IntegrationRetries.MaxRetryAttempts)
+            .Validate(
+                options => options.MaxRetryAttempts is >= 0 and < int.MaxValue,
+                "MaxRetryAttempts must be a non-negative, finite retry count below Int32.MaxValue.")
+            .ValidateOnStart();
+        builder.Services.TryAddSingleton<IntegrationTransport>();
+
         builder.Services.AddRelewise(options =>
         {
             options.Named.Add(Constants.ClientNames.Integration,
@@ -81,10 +91,21 @@ public static class UmbracoBuilderExtensions
         builder.Services.TryAddSingleton<IExportSystem>(services =>
             services.GetRequiredService<RelewiseUmbracoConfiguration>().ExportSystemConfiguration?.Resolve(services)
             ?? services.GetRequiredService<NotificationExportSystem>());
-        builder.AddNotificationHandler<ContentPublishedNotification, ContentExportNotificationHandler>();
-        builder.AddNotificationHandler<ContentUnpublishedNotification, ContentExportNotificationHandler>();
-        builder.AddNotificationHandler<ContentMovedNotification, ContentExportNotificationHandler>();
-        builder.AddNotificationHandler<ContentMovedToRecycleBinNotification, ContentExportNotificationHandler>();
+        if (builder.Config.GetValue<bool>(Constants.UseContentCacheNotifications))
+        {
+            if (!builder.Config.GetValue<bool>(Constants.DisableContentCacheExports))
+            {
+                builder.Services.TryAddSingleton<ContentCacheExportPolicy>();
+                builder.AddNotificationHandler<ContentCacheRefresherNotification, ContentCacheExportHandler>();
+            }
+        }
+        else
+        {
+            builder.AddNotificationHandler<ContentPublishedNotification, ContentExportNotificationHandler>();
+            builder.AddNotificationHandler<ContentUnpublishedNotification, ContentExportNotificationHandler>();
+            builder.AddNotificationHandler<ContentMovedNotification, ContentExportNotificationHandler>();
+            builder.AddNotificationHandler<ContentMovedToRecycleBinNotification, ContentExportNotificationHandler>();
+        }
 
         return builder;
     }

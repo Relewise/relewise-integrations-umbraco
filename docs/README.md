@@ -6,6 +6,7 @@ Use this integration to export published Umbraco content and catalog entities to
 
 | I want to… | Read |
 | --- | --- |
+| Sync transferred content on Umbraco Cloud or Deploy | [Receiving site setup](../README.md#umbraco-cloud-content-transfers) |
 | Upgrade an existing integration | [Migration](migration.md) |
 | Choose numeric IDs, stable content keys or plan an ID migration | [Content identity across environments](content-identity.md) |
 | Map Products, Variants, Categories and Brands | [Entity mapping](entity-mapping.md) |

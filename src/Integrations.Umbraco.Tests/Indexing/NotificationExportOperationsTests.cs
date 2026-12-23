@@ -58,7 +58,7 @@ public class NotificationExportOperationsTests
         else
         {
             await fixture.Exports.ApplyChangesAsync(
-                [new ExportChange(node.Key, ExportChangeImpact.Remove, true)],
+                new ExportBatch([new ExportChange(node.Key, ExportChangeImpact.Remove, true)]),
                 CancellationToken.None);
         }
 
@@ -104,6 +104,37 @@ public class NotificationExportOperationsTests
         Assert.Equal(
             deleted ? ContentAdministrativeAction.UpdateKind.Delete : ContentAdministrativeAction.UpdateKind.Disable,
             action.Kind);
+    }
+
+    [Fact]
+    public async Task BranchUsesNavigationAndBatchesAvailabilityChecksForMissingPages()
+    {
+        await using var fixture = new Fixture();
+        var key = Guid.NewGuid();
+        IEnumerable<Guid> descendants = Enumerable.Range(0, 1000).Select(_ => Guid.NewGuid()).ToArray();
+        fixture.Navigation.Setup(value => value.TryGetDescendantsKeys(key, out descendants)).Returns(true);
+
+        var sizes = new List<int>();
+        fixture.Content.Setup(service => service.GetByIds(It.IsAny<IEnumerable<Guid>>()))
+            .Returns((IEnumerable<Guid> keys) =>
+            {
+                Guid[] batch = [.. keys];
+                sizes.Add(batch.Length);
+                Guid first = batch[0];
+                return new[] { Mock.Of<IContent>(item => item.Key == first) };
+            });
+
+        await fixture.Exports.ApplyChangesAsync(
+            new ExportBatch([new ExportChange(key, ExportChangeImpact.RefreshWithDescendants)]),
+            CancellationToken.None);
+
+        Assert.Equal([500, 500, 1], sizes);
+        fixture.Content.Verify(value => value.GetById(It.IsAny<Guid>()), Times.Never);
+        ContentAdministrativeAction.UpdateKind[] kinds =
+            [.. fixture.Sent.Cast<ContentAdministrativeAction>().Select(action => action.Kind)];
+        Assert.Equal(2, kinds.Length);
+        Assert.Contains(ContentAdministrativeAction.UpdateKind.Disable, kinds);
+        Assert.Contains(ContentAdministrativeAction.UpdateKind.Delete, kinds);
     }
 
     [Fact]

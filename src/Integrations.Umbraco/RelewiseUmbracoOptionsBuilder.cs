@@ -19,6 +19,11 @@ public class RelewiseUmbracoOptionsBuilder
     /// </summary>
     public bool UseContentKeysAsIds { get; set; }
 
+    /// <summary>
+    /// Override the retry count configured under <c>Relewise:Umbraco:IntegrationRetries</c>.
+    /// </summary>
+    public IntegrationRetryOptions IntegrationRetries { get; } = new();
+
     internal Dictionary<string, ContentTypeBuilder?> ContentBuilders { get; } = new(StringComparer.OrdinalIgnoreCase);
     internal Dictionary<string, MappingDefinition> EntityMappings { get; } = new(StringComparer.OrdinalIgnoreCase);
 
