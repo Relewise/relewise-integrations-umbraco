@@ -84,7 +84,7 @@ public class SearchExportOperationsTests
 
         var entity = new DeletedEntity(typeof(Product), "sku", Guid.NewGuid(), Synchronize: true);
         Task operation = delete
-            ? fixture.Writer.DeleteAsync(new DeletionBatch([entity]), token)
+            ? fixture.Writer.DeleteAsync([entity], token)
             : fixture.Writer.ExportAsync([Guid.NewGuid()], token: token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
@@ -126,13 +126,13 @@ public class SearchExportOperationsTests
         fixture.Reader.Setup(value => value.QueryAsync(It.IsAny<ContentQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ContentDetailsCollectionResponse([new ContentResultDetails("external")], 1));
         await fixture.Writer.DeleteAsync(
-            new DeletionBatch([
+            [
                 new DeletedEntity(
                     product ? typeof(Product) : typeof(Client.DataTypes.Content),
                     "external",
                     Guid.NewGuid(),
-                    false)
-            ]),
+                    Synchronize: false)
+            ],
             CancellationToken.None);
 
         Trackable action = Assert.Single(Assert.Single(fixture.Tracked));
@@ -220,7 +220,7 @@ public class SearchExportOperationsTests
             "external-id",
             Guid.NewGuid(),
             Synchronize: true);
-        await fixture.Writer.DeleteAsync(new DeletionBatch([entity]), CancellationToken.None);
+        await fixture.Writer.DeleteAsync([entity], CancellationToken.None);
 
         var action =
             Assert.IsType<ContentAdministrativeAction>(Assert.Single(Assert.Single(fixture.Tracked)));
@@ -240,7 +240,7 @@ public class SearchExportOperationsTests
         fixture.Reader.Setup(value => value.QueryAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProductDetailsCollectionResponse([], null));
         var entity = new DeletedEntity(typeof(Product), "external-product", Guid.NewGuid(), Synchronize: false);
-        await fixture.Writer.DeleteAsync(new DeletionBatch([entity]), CancellationToken.None);
+        await fixture.Writer.DeleteAsync([entity], CancellationToken.None);
         Assert.Empty(fixture.Tracked);
         fixture.Reader.Verify(
             value => value.QueryAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()),

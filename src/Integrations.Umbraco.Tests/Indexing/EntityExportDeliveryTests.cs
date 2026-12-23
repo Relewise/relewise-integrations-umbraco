@@ -55,6 +55,56 @@ public class EntityExportDeliveryTests
     }
 
     [Fact]
+    public async Task OwnedDeletesRespectTrackerLimitWithoutAvailabilityQueries()
+    {
+        DeletedEntity[] items = [.. Enumerable.Range(0, 5).Select(index =>
+            new DeletedEntity(typeof(Product), $"sku-{index}", Guid.NewGuid(), Synchronize: true))];
+        var clients = new Mock<IRelewiseClientFactory>(MockBehavior.Strict);
+        var tracker = new Mock<ITracker>();
+        tracker.SetupGet(value => value.BatchSize).Returns(2);
+        List<int> sizes = [];
+        tracker.Setup(value => value.TrackAsync(It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<Trackable>, CancellationToken>((actions, _) => sizes.Add(actions.Count()))
+            .Returns(Task.CompletedTask);
+
+        await EntityExportDelivery.DeleteAsync(clients.Object, tracker.Object, items, CancellationToken.None);
+
+        Assert.Equal([2, 2, 1], sizes);
+        clients.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task ExternalDeletesSplitAtOneHundredFiltersWithoutRepeatingKeys()
+    {
+        DeletedEntity[] items = [.. Enumerable.Range(0, 101).Select(index =>
+            new DeletedEntity(typeof(Product), $"sku-{index}", Guid.NewGuid(), Synchronize: false))];
+        var reader = new Mock<IDataAccessor>();
+        reader.Setup(value => value.QueryAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ProductDetailsCollectionResponse([], 0));
+        var clients = new Mock<IRelewiseClientFactory>();
+        clients.Setup(value => value.GetClient<IDataAccessor>(Constants.ClientNames.Integration))
+            .Returns(reader.Object);
+        var tracker = new Mock<ITracker>();
+        tracker.SetupGet(value => value.BatchSize).Returns(500);
+
+        await EntityExportDelivery.DeleteAsync(clients.Object, tracker.Object, items, CancellationToken.None);
+
+        Assert.Equal(2, reader.Invocations.Count);
+        string first = JsonConvert.SerializeObject(reader.Invocations[0].Arguments[0]);
+        string last = JsonConvert.SerializeObject(reader.Invocations[1].Arguments[0]);
+        foreach (DeletedEntity item in items[..100])
+        {
+            Assert.Contains(item.NodeKey.ToString("D"), first);
+            Assert.DoesNotContain(item.NodeKey.ToString("D"), last);
+        }
+
+        Assert.DoesNotContain(items[^1].NodeKey.ToString("D"), first);
+        Assert.Contains(items[^1].NodeKey.ToString("D"), last);
+        tracker.Verify(value => value.TrackAsync(
+            It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task ExternalProductRemovalsShareOneQueryAndOneAvailabilityWrite()
     {
         DeletedEntity[] items = [.. Enumerable.Range(0, 100).Select(index =>
@@ -68,7 +118,7 @@ public class EntityExportDeliveryTests
             .Returns(reader.Object);
         var tracker = new Mock<ITracker>();
 
-        await new DeletionBatch(items).SendAsync(clients.Object, tracker.Object, CancellationToken.None);
+        await EntityExportDelivery.DeleteAsync(clients.Object, tracker.Object, items, CancellationToken.None);
 
         string query = JsonConvert.SerializeObject(Assert.Single(reader.Invocations).Arguments[0]);
         Assert.All(items, item => Assert.Contains(item.NodeKey.ToString("D"), query));

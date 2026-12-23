@@ -24,9 +24,6 @@ internal abstract class EntityIndexingOperations(IServiceScopeFactory scopeFacto
     public Task ApplyChangesAsync(ExportChange[] changes, CancellationToken token) =>
         ApplyChangesAsync(new ExportBatch(changes), token);
 
-    public Task DeleteAsync(IEnumerable<DeletedEntity> deleted, CancellationToken token) =>
-        DeleteAsync(new DeletionBatch([.. deleted]), token);
-
     public Task ExportAsync(
         IEnumerable<Guid> keys,
         ContentUpdate.UpdateKind? contentUpdateKind = null,
@@ -46,9 +43,10 @@ internal abstract class EntityIndexingOperations(IServiceScopeFactory scopeFacto
         return RunAsync([], rebuild: false, permanentlyDelete: false, batch: batch, token: token);
     }
 
-    public async Task DeleteAsync(DeletionBatch batch, CancellationToken token)
+    public async Task DeleteAsync(IEnumerable<DeletedEntity> deleted, CancellationToken token)
     {
-        if (batch.Entities.Length == 0)
+        DeletedEntity[] entities = deleted as DeletedEntity[] ?? [.. deleted];
+        if (entities.Length == 0)
             return;
 
         token.ThrowIfCancellationRequested();
@@ -58,7 +56,7 @@ internal abstract class EntityIndexingOperations(IServiceScopeFactory scopeFacto
         var clients = scope.ServiceProvider.GetRequiredService<IRelewiseClientFactory>();
         ITracker tracker = IntegrationTransport.GetTracker(clients, scope.ServiceProvider);
 
-        await batch.SendAsync(clients, tracker, token);
+        await EntityExportDelivery.DeleteAsync(clients, tracker, entities, token);
     }
 
     protected abstract Task RunAsync(

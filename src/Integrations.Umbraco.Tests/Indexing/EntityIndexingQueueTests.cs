@@ -204,10 +204,10 @@ public class EntityIndexingQueueTests
         var fixture = new Fixture(new ContentCacheExportPolicy(roles), stopping.Token);
         var sizes = new List<int>();
         fixture.Operations.Setup(value =>
-                value.DeleteAsync(It.IsAny<DeletionBatch>(), It.IsAny<CancellationToken>()))
-            .Callback<DeletionBatch, CancellationToken>((items, _) =>
+                value.DeleteAsync(It.IsAny<IEnumerable<DeletedEntity>>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<DeletedEntity>, CancellationToken>((items, _) =>
             {
-                sizes.Add(items.Entities.Length);
+                sizes.Add(items.Count());
                 fixture.Calls.Add("delete");
             })
             .Returns(Task.CompletedTask);
@@ -237,9 +237,9 @@ public class EntityIndexingQueueTests
         Guid[] parents = [parent];
 
         fixture.Operations.Setup(value =>
-                value.DeleteAsync(It.IsAny<DeletionBatch>(), It.IsAny<CancellationToken>()))
-            .Callback<DeletionBatch, CancellationToken>((items, _) =>
-                Assert.Equal("original", Assert.Single(items.Entities).Id))
+                value.DeleteAsync(It.IsAny<IEnumerable<DeletedEntity>>(), It.IsAny<CancellationToken>()))
+            .Callback<IEnumerable<DeletedEntity>, CancellationToken>((items, _) =>
+                Assert.Equal("original", Assert.Single(items).Id))
             .Returns(Task.CompletedTask);
         fixture.Operations.Setup(value =>
                 value.ExportAsync(It.IsAny<IEnumerable<Guid>>(), null, null, It.IsAny<CancellationToken>()))
@@ -251,7 +251,7 @@ public class EntityIndexingQueueTests
         parents[0] = Guid.NewGuid();
         await fixture.DrainAsync();
         fixture.Operations.Verify(
-            value => value.DeleteAsync(It.IsAny<DeletionBatch>(), It.IsAny<CancellationToken>()),
+            value => value.DeleteAsync(It.IsAny<IEnumerable<DeletedEntity>>(), It.IsAny<CancellationToken>()),
             Times.Once);
         fixture.Operations.Verify(
             value => value.ExportAsync(It.IsAny<IEnumerable<Guid>>(), null, null, It.IsAny<CancellationToken>()),
@@ -1076,7 +1076,7 @@ public class EntityIndexingQueueTests
                 })
                 .Returns(Task.CompletedTask);
             Operations.Setup(value =>
-                    value.DeleteAsync(It.IsAny<DeletionBatch>(), It.IsAny<CancellationToken>()))
+                    value.DeleteAsync(It.IsAny<IEnumerable<DeletedEntity>>(), It.IsAny<CancellationToken>()))
                 .Callback(() => Calls.Add("delete"))
                 .Returns(Task.CompletedTask);
             Operations.Setup(value => value.ExportAsync(

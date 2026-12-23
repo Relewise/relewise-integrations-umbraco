@@ -99,6 +99,29 @@ internal static class EntityExportDelivery
     public static async Task DeleteAsync(
         IRelewiseClientFactory clients,
         ITracker tracker,
+        DeletedEntity[] entities,
+        CancellationToken token)
+    {
+        int limit = ExportBatch.RequestLimit(tracker);
+        var offset = 0;
+        while (offset < entities.Length)
+        {
+            token.ThrowIfCancellationRequested();
+            int size = Math.Min(limit, entities.Length - offset);
+
+            // Bound the OR filter for availability queries. Owned deletions need no read.
+            if (size > 100 && Array.FindIndex(entities, offset, size, entity => !entity.Synchronize) >= 0)
+                size = 100;
+
+            var chunk = new ArraySegment<DeletedEntity>(entities, offset, size);
+            await DeleteChunkAsync(clients, tracker, chunk, token);
+            offset += size;
+        }
+    }
+
+    private static async Task DeleteChunkAsync(
+        IRelewiseClientFactory clients,
+        ITracker tracker,
         ArraySegment<DeletedEntity> entities,
         CancellationToken token)
     {

@@ -15,14 +15,8 @@ internal sealed class ExportBatch(ExportChange[] changes)
     public ExportChange[] Changes { get; } = changes;
     public ExportSourceBatch? Prepared { get; private init; }
 
-    public static ExportBatch FromDocuments(ExportSourceBatch documents)
-    {
-        ExportChange[] changes = [.. documents.Keys.Select(key =>
-            documents.Documents.ContainsKey(key)
-                ? new ExportChange(key, ExportChangeImpact.Refresh, Published: true)
-                : new ExportChange(key, ExportChangeImpact.Remove))];
-        return new ExportBatch(changes) { Prepared = documents };
-    }
+    // Prepared Search batches already include the keys of both updates and removals.
+    public static ExportBatch FromDocuments(ExportSourceBatch documents) => new([]) { Prepared = documents };
 
     public CacheExportOwnership? Ownership { get; init; }
     private IEnumerable<Guid>? Remaining { get; set; }

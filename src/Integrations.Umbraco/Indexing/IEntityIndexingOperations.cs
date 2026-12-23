@@ -14,7 +14,6 @@ internal interface IEntityIndexingOperations
     Task DeleteAsync(IEnumerable<DeletedEntity> deleted, CancellationToken token);
 
     Task ApplyChangesAsync(ExportBatch batch, CancellationToken token) => ApplyChangesAsync(batch.Changes, token);
-    Task DeleteAsync(DeletionBatch batch, CancellationToken token) => DeleteAsync(batch.Entities, token);
 
     Task ExportAsync(
         IEnumerable<Guid> keys,

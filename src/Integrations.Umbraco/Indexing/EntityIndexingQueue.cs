@@ -40,12 +40,6 @@ internal sealed class EntityIndexingQueue(
     private bool? _wasOwner;
     private bool _reportedExpiry;
 
-    public Task ApplyDocumentsAsync(ExportSourceBatch documents, CancellationToken token)
-    {
-        ExportBatch batch = ExportBatch.FromDocuments(documents);
-        return ExecuteAsync(cancellation => indexing.ApplyChangesAsync(batch, cancellation), token);
-    }
-
     public Task ApplyChangesAsync(IEnumerable<ExportChange> changes, CancellationToken token)
     {
         ExportChange[][] batches = [.. changes.Chunk(BatchSize)];
@@ -462,7 +456,7 @@ internal sealed class EntityIndexingQueue(
                     break;
                 case Deletion deletion:
                     if (deletion.Entities.Length > 0)
-                        await indexing.DeleteAsync(new DeletionBatch(deletion.Entities), token);
+                        await indexing.DeleteAsync(deletion.Entities, token);
 
                     if (deletion.Parents.Length > 0)
                     {
