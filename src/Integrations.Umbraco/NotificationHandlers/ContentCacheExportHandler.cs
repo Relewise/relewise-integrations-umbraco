@@ -14,15 +14,13 @@ namespace Relewise.Integrations.Umbraco.NotificationHandlers;
 
 internal sealed class ContentCacheExportHandler(
     IExportSystem exports,
-    IContentService documents,
-    ContentCacheExportPolicy policy)
+    IContentService documents)
     : INotificationHandler<ContentCacheRefresherNotification>
 {
     public void Handle(ContentCacheRefresherNotification notification)
     {
         if (!exports.UsesContentNotifications || notification.MessageType != MessageType.RefreshByPayload ||
-            notification.MessageObject is not Payload[] payload ||
-            policy.Role == ServerRole.Subscriber)
+            notification.MessageObject is not Payload[] payload)
             return;
 
         var refreshes = new Dictionary<int, (Guid Key, TreeChangeTypes Types)>();

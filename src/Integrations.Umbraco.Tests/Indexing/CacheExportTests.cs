@@ -72,12 +72,8 @@ public class CacheExportTests
             times);
     }
 
-    [Theory]
-    [InlineData(ServerRole.Single, true)]
-    [InlineData(ServerRole.SchedulingPublisher, true)]
-    [InlineData(ServerRole.Subscriber, false)]
-    [InlineData(ServerRole.Unknown, true)]
-    public void OnlySubscribersDiscardRefreshesBeforeQueuing(ServerRole role, bool enqueue)
+    [Fact]
+    public void DuplicatePayloadsKeepBranchScopeAndUseTheSuppliedKey()
     {
         var documents = new Mock<IContentService>(MockBehavior.Strict);
         var key = Guid.NewGuid();
@@ -87,17 +83,8 @@ public class CacheExportTests
             new() { Id = 42, ChangeTypes = TreeChangeTypes.RefreshBranch }
         ];
 
-        List<ExportChange> changes = Dispatch(documents.Object, payload, role);
-
-        if (enqueue)
-        {
-            var expected = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants);
-            Assert.Equal(expected, Assert.Single(changes));
-        }
-        else
-        {
-            Assert.Empty(changes);
-        }
+        ExportChange change = Assert.Single(Dispatch(documents.Object, payload));
+        Assert.Equal(new ExportChange(key, ExportChangeImpact.RefreshWithDescendants), change);
     }
 
     [Fact]
@@ -176,17 +163,13 @@ public class CacheExportTests
         Assert.Equal([500, 500, 1], sizes);
     }
 
-    [Theory]
-    [InlineData(ServerRole.Single)]
-    [InlineData(ServerRole.SchedulingPublisher)]
-    [InlineData(ServerRole.Subscriber)]
-    [InlineData(ServerRole.Unknown)]
-    public void LocalRemovalIsHandledByTheDeletionNotificationOnly(ServerRole role)
+    [Fact]
+    public void LocalRemovalIsHandledByTheDeletionNotificationOnly()
     {
         var documents = new Mock<IContentService>(MockBehavior.Strict);
         var removal = new Payload { Id = 42, Key = Guid.NewGuid(), ChangeTypes = TreeChangeTypes.Remove };
 
-        Assert.Empty(Dispatch(documents.Object, [removal], role));
+        Assert.Empty(Dispatch(documents.Object, [removal]));
     }
 
     [Theory]
@@ -217,16 +200,14 @@ public class CacheExportTests
 
     private static List<ExportChange> Dispatch(
         IContentService documents,
-        Payload[] payload,
-        ServerRole role = ServerRole.Single)
+        Payload[] payload)
     {
         var received = new List<ExportChange>();
         var exports = new Mock<IExportSystem>();
         exports.SetupGet(system => system.UsesContentNotifications).Returns(true);
         exports.Setup(system => system.EnqueueChanges(It.IsAny<IEnumerable<ExportChange>>()))
             .Callback<IEnumerable<ExportChange>>(received.AddRange);
-        var roles = Mock.Of<IServerRoleAccessor>(accessor => accessor.CurrentServerRole == role);
-        var handler = new ContentCacheExportHandler(exports.Object, documents, new ContentCacheExportPolicy(roles));
+        var handler = new ContentCacheExportHandler(exports.Object, documents);
 
         handler.Handle(new ContentCacheRefresherNotification(payload, MessageType.RefreshByPayload));
         return received;

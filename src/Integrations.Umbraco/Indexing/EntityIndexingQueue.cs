@@ -37,6 +37,7 @@ internal sealed class EntityIndexingQueue(
     private readonly SemaphoreSlim _processing = new(1, 1);
     private readonly AsyncLocal<Execution?> _execution = new();
     private readonly FailedExportBuffer _failed = new(logger);
+    private SubscriberChanges? _subscriber;
     private PendingChanges? _tail;
     private bool _flushQueued;
 
@@ -90,17 +91,92 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
-            if (_tail == null)
+            ServerRole role = cachePolicy?.Role ?? ServerRole.Single;
+            if (role == ServerRole.Subscriber)
             {
-                _tail = new PendingChanges();
-                _pending.Enqueue(_tail);
+                RememberSubscriberChanges(snapshot);
+                return;
             }
 
-            foreach (ExportChange change in snapshot)
-                _tail.Add(change);
+            if (_subscriber != null && role is ServerRole.Single or ServerRole.SchedulingPublisher)
+                AppendChanges(_subscriber.Take());
+
+            AppendChanges(snapshot);
         }
 
         ScheduleFlush(allowBatching: true);
+    }
+
+    private void AppendChanges(ExportChange[] changes)
+    {
+        if (changes.Length == 0)
+            return;
+
+        if (_tail == null)
+        {
+            _tail = new PendingChanges();
+            _pending.Enqueue(_tail);
+        }
+
+        foreach (ExportChange change in changes)
+            _tail.Add(change);
+    }
+
+    private void RememberSubscriberChanges(ExportChange[] changes)
+    {
+        if (_subscriber == null)
+        {
+            _subscriber = new SubscriberChanges(cachePolicy!, logger);
+            // Do not keep the incoming Umbraco request or its ambient scope alive during election.
+            using (ExecutionContext.SuppressFlow())
+                _ = WatchPromotionAsync(_subscriber, lifetime.ApplicationStopping);
+        }
+
+        _subscriber.Remember(changes);
+    }
+
+    private async Task WatchPromotionAsync(SubscriberChanges subscriber, CancellationToken token)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
+
+                lock (_sync)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (cachePolicy!.Role is ServerRole.Single or ServerRole.SchedulingPublisher)
+                    {
+                        AppendChanges(subscriber.Take());
+                    }
+                    else
+                    {
+                        subscriber.Expire();
+                        if (subscriber.Count > 0)
+                            continue;
+                    }
+
+                    _subscriber = null;
+                }
+
+                ScheduleFlush(allowBatching: true);
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The next process starts with an empty in-memory queue.
+        }
+        catch (Exception error)
+        {
+            lock (_sync)
+            {
+                _subscriber = null;
+            }
+
+            logger.LogError(error, "Could not check publisher ownership. Verify changes after failover.");
+        }
     }
 
     public void EnqueueDeletion(DeletedEntity[] entities, Guid[] parents)
@@ -109,6 +185,12 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
+            if (_subscriber != null)
+            {
+                foreach (DeletedEntity entity in snapshot.Entities)
+                    _subscriber.Forget(entity.NodeKey);
+            }
+
             _tail = null;
             _pending.Enqueue(snapshot);
         }
@@ -163,6 +245,9 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
+            if (_subscriber != null && cachePolicy?.Role is ServerRole.Single or ServerRole.SchedulingPublisher)
+                AppendChanges(_subscriber.Take());
+
             _tail = null;
             _pending.Enqueue(boundary);
         }
@@ -214,6 +299,9 @@ internal sealed class EntityIndexingQueue(
     {
         lock (_sync)
         {
+            if (allowBatching)
+                cachePolicy?.RecordChange();
+
             if (_flushQueued || _pending.Count == 0)
             {
                 return;
@@ -365,6 +453,11 @@ internal sealed class EntityIndexingQueue(
                     {
                         await _failed.ApplyAsync(indexing, new ExportBatch(changes.Items), token);
                     }
+                    else if (role == ServerRole.Subscriber)
+                    {
+                        lock (_sync)
+                            RememberSubscriberChanges(changes.Items);
+                    }
                     else if (role == ServerRole.Unknown)
                     {
                         _failed.RememberChanges(changes.Items);
@@ -468,11 +561,7 @@ internal sealed class EntityIndexingQueue(
                 return;
             }
 
-            ExportChange previous = _changes[change.Id];
-            if (change.Impact == ExportChangeImpact.Refresh && previous.Impact != ExportChangeImpact.Refresh)
-                change = change with { Impact = ExportChangeImpact.RefreshWithDescendants };
-
-            _changes[change.Id] = change;
+            _changes[change.Id] = change.PreserveScope(_changes[change.Id]);
         }
 
         public Changes TakeBatch()

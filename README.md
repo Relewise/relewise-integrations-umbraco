@@ -178,7 +178,8 @@ through `ConfigureSearch()`.
 
 On a load-balanced site, set `UseContentCacheNotifications` to `true` on
 **all instances**. The integration checks Umbraco's server role. A single
-server or scheduling publisher exports refreshes. Subscribers skip them.
+server or scheduling publisher exports refreshes. Subscribers retain recent
+refreshes locally without sending them to Relewise.
 During startup the integration waits up to two minutes for an unknown role
 to resolve. If it stays unknown, check the warning log and run **Export**
 on the publisher once the role is available.
@@ -199,19 +200,30 @@ on the environment disables cache exports everywhere. If you cannot select
 one exporter, verify the hosting configuration with your provider before
 enabling this on Live.
 
-**After publisher downtime or a restart**, check the receiving dataset against
-pages changed during the interruption. A subscriber can process a refresh
-while the publisher is offline. Becoming the publisher later does not replay
-that refresh. `RetryAsync` can only recover work the instance retained.
-Republish the affected pages once the publisher is available, or run **Export**
-if the affected set is unknown. Verify permanent deletions separately.
+**Automatic role changes.** If Umbraco promotes a subscriber to scheduling
+publisher or single server, the integration queues recent page keys from
+that instance and reads their current published state. It checks the role
+every two seconds while keys are pending. It keeps up to 10,000 distinct
+keys in memory, favoring the latest changes. Each key expires after the
+configured Umbraco stale server timeout plus one server registration interval
+and ten seconds. With the default two-minute timeout and one-minute interval,
+this is three minutes and ten seconds.
 
-Cache exports wait 150 ms at the start of a burst to combine pending changes
-for each page. Separate saves can still trigger exports. Consecutive single-page
+A promoted instance cannot know which writes the previous publisher completed.
+It can repeat recent writes and increase consumption during failover. After
+a restart, a capacity warning or a longer outage, check the dataset. Republish
+affected pages or run **Export** if the affected set is unknown. Verify permanent
+deletions separately. This fallback requires a surviving instance that received
+the refreshes and whose role changes automatically.
+
+Cache exports wait for 350 ms without a new notification, up to ten seconds
+per burst. This lets the integration combine changes for the same key while
+Umbraco processes a distributed batch. The limit covers batching only.
+Startup, role election and worker availability can add time. Changes arriving
+after processing starts can trigger further exports. Consecutive single-page
 deletions can share a request in groups of up to 100. Branch refreshes
 and publication changes also refresh descendants so their URLs and visibility
-follow the parent. Other node refreshes update only that page. Changes that
-arrive after processing starts can trigger another export.
+follow the parent. Other node refreshes update only that page.
 
 ### Integration retries and recovery
 

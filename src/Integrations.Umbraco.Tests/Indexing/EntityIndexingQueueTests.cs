@@ -591,7 +591,8 @@ public class EntityIndexingQueueTests
     {
         var roles = new Mock<IServerRoleAccessor>();
         roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Unknown);
-        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object));
+        using var stopping = new CancellationTokenSource();
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
         var scheduled = new TaskCompletionSource<Func<CancellationToken, Task>>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Queue.Setup(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()))
@@ -606,6 +607,7 @@ public class EntityIndexingQueueTests
         roles.SetupGet(value => value.CurrentServerRole).Returns(role);
         Func<CancellationToken, Task> flush = await scheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await flush(CancellationToken.None);
+        await stopping.CancelAsync();
 
         if (owner)
         {
@@ -979,6 +981,88 @@ public class EntityIndexingQueueTests
         fixture.Operations.Verify(value => value.DeleteAsync(
             It.IsAny<DeletionBatch>(), It.IsAny<CancellationToken>()),
             Times.Exactly(succeeds && permanentlyDelete ? 1 : 2));
+    }
+
+    [Theory]
+    [InlineData(ServerRole.Single)]
+    [InlineData(ServerRole.SchedulingPublisher)]
+    public async Task PromotionReplaysRecentBranchesWithoutAnotherNotification(ServerRole owner)
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        var scheduled = new TaskCompletionSource<Func<CancellationToken, Task>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Queue.Setup(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()))
+            .Callback<Func<CancellationToken, Task>>(scheduled.SetResult);
+
+        var key = Guid.NewGuid();
+        var branch = new ExportChange(key, ExportChangeImpact.RefreshWithDescendants);
+        fixture.Writer.EnqueueChanges([branch]);
+        fixture.Writer.EnqueueChanges([new ExportChange(key, ExportChangeImpact.Refresh)]);
+        Assert.False(scheduled.Task.IsCompleted);
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(owner);
+        Func<CancellationToken, Task> flush = await scheduled.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        await flush(CancellationToken.None);
+        await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
+        await stopping.CancelAsync();
+
+        Assert.Equal(branch, Assert.Single(Assert.Single(fixture.Batches)));
+        fixture.Queue.Verify(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task PromotionMergesNewEditsAndSkipsKeysAlreadyDeletedLocally()
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        var branch = new ExportChange(Guid.NewGuid(), ExportChangeImpact.RefreshWithDescendants);
+        var deleted = new DeletedEntity(typeof(Product), "sku", Guid.NewGuid(), Synchronize: true);
+        fixture.Writer.EnqueueChanges([branch, Refresh(deleted.NodeKey)]);
+        fixture.Writer.EnqueueDeletion([deleted], []);
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.SchedulingPublisher);
+        fixture.Writer.EnqueueChanges([new ExportChange(branch.Id, ExportChangeImpact.Refresh)]);
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        await stopping.CancelAsync();
+
+        Assert.Equal(["delete", "changes"], fixture.Calls);
+        Assert.Equal(branch, Assert.Single(Assert.Single(fixture.Batches)));
+    }
+
+    [Fact]
+    public async Task DemotedWriterRetainsQueuedWorkAndFailedPromotionCanBeRetried()
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.SchedulingPublisher);
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        var key = Guid.NewGuid();
+        fixture.Writer.EnqueueChanges([Refresh(key)]);
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
+        var content = Mock.Of<IContentService>();
+
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        Assert.Empty(fixture.Batches);
+
+        fixture.Operations.SetupSequence(value =>
+                value.ApplyChangesAsync(It.IsAny<ExportBatch>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException())
+            .Returns(Task.CompletedTask);
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await stopping.CancelAsync();
+
+        fixture.Operations.Verify(value => value.ApplyChangesAsync(
+            It.Is<ExportBatch>(batch => batch.Changes.Single().Id == key),
+            It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     private static ExportChange Refresh(Guid key)

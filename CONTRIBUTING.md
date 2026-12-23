@@ -137,9 +137,13 @@ Use an isolated dataset and a staging topology matching Live. Keep the two tests
    Also check permanent deletion on the editor, which uses a separate notification.
 5. On a disposable setup with automatic election, stop the publisher. If the remaining node
    accepts changes while still a subscriber, publish a uniquely titled edit during that window.
-   Check the role, published cache, outbound requests and destination after election. A missed
-   refresh can survive the role change. Verify that republishing restores it, then check a new
-   edit after election. Avoid assuming a fixed election or cache propagation delay.
+   Check the role, published cache, outbound requests and destination after election. Without
+   publishing again, verify that the promoted node exports the latest title. Count any repeated
+   updates for other recent keys. Check a new edit after election. Avoid assuming a fixed delay.
+6. Send a burst of 101 saves and publishes from the other node. Repeat with edits and compare
+   each final title with the CMS. Count tracking requests and occurrences of each key in the
+   update payloads. A short uninterrupted burst should fit in two batches. Slower bursts may
+   cross the quiet period or maximum wait and produce additional requests.
 
 On hosted Cloud, inspect each instance's logs and repeat the transfer after a restart.
 A local shared-database test cannot verify the platform's routing, Redis or restart behavior.
