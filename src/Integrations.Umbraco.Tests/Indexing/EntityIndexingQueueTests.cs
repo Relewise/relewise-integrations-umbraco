@@ -606,21 +606,20 @@ public class EntityIndexingQueueTests
         Assert.False(scheduled.Task.IsCompleted);
 
         roles.SetupGet(value => value.CurrentServerRole).Returns(role);
-        Func<CancellationToken, Task> flush = await scheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await flush(CancellationToken.None);
-        await stopping.CancelAsync();
-
         if (owner)
         {
+            Func<CancellationToken, Task> flush = await scheduled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await flush(CancellationToken.None);
             Assert.Equal(branch, Assert.Single(Assert.Single(fixture.Batches)));
         }
         else
         {
+            await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+            Assert.False(scheduled.Task.IsCompleted);
             Assert.Empty(fixture.Batches);
         }
 
-        fixture.Queue.Verify(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()),
-            Times.Once);
+        await stopping.CancelAsync();
     }
 
     [Fact]
@@ -1048,8 +1047,7 @@ public class EntityIndexingQueueTests
         roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
         var content = Mock.Of<IContentService>();
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            fixture.Writer.RecoverAsync(content, CancellationToken.None));
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
         Assert.Empty(fixture.Batches);
 
         fixture.Operations.SetupSequence(value =>
@@ -1140,6 +1138,12 @@ public class EntityIndexingQueueTests
         var content = Mock.Of<IContentService>();
 
         roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        // Establish this instance as an active publisher before the role lookup outage.
+        fixture.Writer.EnqueueChanges([Refresh(key)]);
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        Assert.Single(fixture.Batches);
+        fixture.Batches.Clear();
+
         if (failOnArrival)
             roles.SetupGet(value => value.CurrentServerRole).Throws(new InvalidOperationException());
 
@@ -1156,7 +1160,131 @@ public class EntityIndexingQueueTests
         await fixture.Writer.RecoverAsync(content, CancellationToken.None);
         await stopping.CancelAsync();
 
+        Assert.Single(fixture.Logger.Invocations, call =>
+            call.Arguments.Any(argument => argument?.ToString()?.Contains("IFailedExportRecovery.RetryAsync") == true));
         Assert.Equal(key, Assert.Single(Assert.Single(fixture.Batches)).Id);
+    }
+
+    [Fact]
+    public async Task SeparateExpirationsInOneOutageWarnOnceAndRecoverTogether()
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        var clock = new ReplayClock();
+        var policy = new ContentCacheExportPolicy(roles.Object, clock);
+        var fixture = new Fixture(policy, stopping.Token);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+
+        fixture.Writer.EnqueueChanges([Refresh(first)]);
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Unknown);
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        clock.Advance(policy.Retention);
+        fixture.Writer.EnqueueChanges([Refresh(second)]);
+        clock.Advance(policy.Retention);
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
+        await stopping.CancelAsync();
+
+        Assert.Equal([first, second], Assert.Single(fixture.Batches).Select(change => change.Id));
+        Assert.Single(fixture.Logger.Invocations, call =>
+            call.Arguments.Any(argument => argument?.ToString()?.Contains("IFailedExportRecovery.RetryAsync") == true));
+    }
+
+    [Fact]
+    public async Task StartupExpiryWarnsOnceAndLeavesManualRecoveryEmpty()
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Unknown);
+        var clock = new ReplayClock();
+        var policy = new ContentCacheExportPolicy(roles.Object, clock);
+        var fixture = new Fixture(policy, stopping.Token);
+
+        fixture.Writer.EnqueueChanges([Refresh(Guid.NewGuid()), Refresh(Guid.NewGuid())]);
+        clock.Advance(policy.Retention);
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
+        await stopping.CancelAsync();
+
+        Assert.Empty(fixture.Batches);
+        Assert.Single(fixture.Logger.Invocations, call =>
+            call.Arguments.Any(argument => argument?.ToString()?.Contains("Run an export") == true));
+    }
+
+    [Fact]
+    public async Task StartupCopiesCannotCrowdOutTheFirstPublisherFailure()
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Unknown);
+        var clock = new ReplayClock();
+        var policy = new ContentCacheExportPolicy(roles.Object, clock);
+        var fixture = new Fixture(policy, stopping.Token);
+        fixture.Writer.EnqueueChanges(Enumerable.Range(0, 10_000).Select(_ => Refresh(Guid.NewGuid())));
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        clock.Advance(policy.Retention);
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        var key = Guid.NewGuid();
+        List<Guid> attempts = [];
+        fixture.Operations.Setup(value =>
+                value.ApplyChangesAsync(It.IsAny<ExportBatch>(), It.IsAny<CancellationToken>()))
+            .Returns<ExportBatch, CancellationToken>((batch, _) =>
+            {
+                attempts.AddRange(batch.Changes.Select(change => change.Id));
+                return attempts.Count == 1 ? Task.FromException(new TimeoutException()) : Task.CompletedTask;
+            });
+        fixture.Writer.EnqueueChanges([Refresh(key)]);
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        var content = Mock.Of<IContentService>();
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await stopping.CancelAsync();
+
+        Assert.Equal([key, key], attempts);
+        Assert.DoesNotContain(fixture.Logger.Invocations, call =>
+            call.Arguments.Any(argument => argument?.ToString()?.Contains("expired") == true));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedBranchIsSentOnceWhenRoleResolvesDuringRetryOrEdit(bool retry)
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        var branch = new ExportChange(Guid.NewGuid(), ExportChangeImpact.RefreshWithDescendants);
+        fixture.Writer.EnqueueChanges([branch]);
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+
+        var reads = 0;
+        roles.SetupGet(value => value.CurrentServerRole).Returns(() =>
+            Interlocked.Increment(ref reads) == 1 ? ServerRole.Unknown : ServerRole.Single);
+        var content = Mock.Of<IContentService>();
+        if (retry)
+        {
+            await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        }
+        else
+        {
+            fixture.Writer.EnqueueChanges([Refresh(branch.Id)]);
+            await fixture.DrainAsync();
+        }
+
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await stopping.CancelAsync();
+
+        ExportChange delivered = Assert.Single(Assert.Single(fixture.Batches));
+        Assert.Equal(branch.Id, delivered.Id);
+        Assert.Equal(branch.Impact, delivered.Impact);
     }
 
     [Fact]

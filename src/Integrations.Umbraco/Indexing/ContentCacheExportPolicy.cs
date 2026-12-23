@@ -20,7 +20,9 @@ internal sealed class ContentCacheExportPolicy(
     private long _lastChange;
     private int _lookupFailed;
 
-    private ServerRole? Role
+    public bool IsOwner => Ownership == true;
+
+    public bool? Ownership
     {
         get
         {
@@ -28,28 +30,22 @@ internal sealed class ContentCacheExportPolicy(
             {
                 ServerRole role = roles.CurrentServerRole;
                 Volatile.Write(ref _lookupFailed, 0);
-                return role;
+                return role switch
+                {
+                    ServerRole.Single or ServerRole.SchedulingPublisher => true,
+                    ServerRole.Subscriber => false,
+                    _ => null
+                };
             }
             catch (Exception error)
             {
                 if (Interlocked.Exchange(ref _lookupFailed, 1) == 0)
                     logger?.LogWarning(error, "Unable to verify the Umbraco server role. Deferring cache exports.");
 
-                // A failed lookup grants no ownership. Keep recent keys under the normal retention limit.
                 return null;
             }
         }
     }
-
-    public bool IsOwner => Ownership == true;
-
-    // Unknown or unreadable roles may represent the only publisher. Only a known subscriber is speculative.
-    public bool? Ownership => Role switch
-    {
-        ServerRole.Single or ServerRole.SchedulingPublisher => true,
-        ServerRole.Subscriber => false,
-        _ => null
-    };
 
     public TimeSpan Retention
     {
@@ -80,9 +76,5 @@ internal sealed class ContentCacheExportPolicy(
         TimeSpan delay;
         while ((delay = RemainingDelay(start)) > TimeSpan.Zero)
             await Task.Delay(delay, _clock, token).ConfigureAwait(false);
-
-        // A server can receive notifications before Umbraco finishes electing its role.
-        for (var attempt = 0; attempt < 120 && Role == ServerRole.Unknown; attempt++)
-            await Task.Delay(TimeSpan.FromSeconds(1), _clock, token).ConfigureAwait(false);
     }
 }

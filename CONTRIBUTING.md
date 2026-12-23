@@ -153,6 +153,10 @@ Use an isolated dataset and a staging topology matching Live. Keep the two tests
    Keep the role unreadable beyond the replay window. After ownership returns, verify that
    manual recovery sends only unconfirmed pages, skips expired subscriber copies and sends
    no further requests on a second retry.
+9. Start with an unknown role, receive a full replay window of distinct keys and become a
+   subscriber. Once those copies expire, confirm that a new publisher failure remains
+   recoverable. Interrupt a branch refresh and change roles during a retry or a new edit.
+   Verify that the local writer sends the branch once and that the next poll sends nothing.
 
 On hosted Cloud, inspect each instance's logs and repeat the transfer after a restart.
 A local shared-database test cannot verify the platform's routing, Redis or restart behavior.

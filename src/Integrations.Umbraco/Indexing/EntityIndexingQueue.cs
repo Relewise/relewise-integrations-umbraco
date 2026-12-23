@@ -39,6 +39,8 @@ internal sealed class EntityIndexingQueue(
     private SubscriberChanges? _subscriber;
     private PendingChanges? _tail;
     private bool _flushQueued;
+    private bool? _wasOwner;
+    private bool _reportedExpiry;
 
     public Task RecoverAsync(IContentService content, CancellationToken token)
     {
@@ -82,6 +84,29 @@ internal sealed class EntityIndexingQueue(
         }
     }
 
+    // Called under _sync. Drain before accepting newer edits so the writer coalesces them by key.
+    private bool TryResumeExports()
+    {
+        if (cachePolicy == null)
+            return true;
+
+        bool? owner = cachePolicy.Ownership;
+        _wasOwner = owner ?? _wasOwner;
+        if (owner == true)
+        {
+            if (_subscriber != null)
+                AppendChanges(_subscriber.Take());
+
+            _reportedExpiry = false;
+            return true;
+        }
+
+        if (owner == false && _subscriber != null)
+            _subscriber.AwaitingElection = false;
+
+        return false;
+    }
+
     public void EnqueueChanges(IEnumerable<ExportChange> changes)
     {
         ExportChange[] snapshot = [.. changes];
@@ -90,15 +115,11 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
-            bool? owner = cachePolicy == null ? true : cachePolicy.Ownership;
-            if (owner == false)
+            if (!TryResumeExports())
             {
-                RememberSubscriberChanges(snapshot);
+                RememberSubscriberChanges(snapshot, interrupted: _wasOwner == true);
                 return;
             }
-
-            if (_subscriber != null && owner == true)
-                AppendChanges(_subscriber.Take());
 
             AppendChanges(snapshot);
         }
@@ -134,23 +155,39 @@ internal sealed class EntityIndexingQueue(
         }
         catch (Exception) when (batch.Ownership?.Lost == true && !token.IsCancellationRequested)
         {
-            // The writer already retained unconfirmed keys for manual recovery. A successful replay clears them.
             lock (_sync)
-                RememberSubscriberChanges([.. batch.Unconfirmed]);
+                RememberSubscriberChanges([.. batch.Unconfirmed], interrupted: true);
         }
     }
 
-    private void RememberSubscriberChanges(ExportChange[] changes)
+    private void RememberSubscriberChanges(ExportChange[] changes, bool interrupted)
     {
         if (_subscriber == null)
         {
-            _subscriber = new SubscriberChanges(cachePolicy!, logger);
+            _subscriber = new SubscriberChanges(cachePolicy!, logger, QueueExpiredChanges)
+            {
+                AwaitingElection = _wasOwner == null
+            };
             // Do not keep the incoming Umbraco request or its ambient scope alive during election.
             using (ExecutionContext.SuppressFlow())
                 _ = WatchPromotionAsync(_subscriber, lifetime.ApplicationStopping);
         }
 
-        _subscriber.Remember(changes);
+        _subscriber.Remember(changes, interrupted);
+    }
+
+    // Called under _sync. Only the serialized writer may change the manual recovery buffer.
+    private void QueueExpiredChanges(ExportChange[] changes)
+    {
+        _tail = null;
+        _pending.Enqueue(new Expired(changes));
+        if (!_reportedExpiry)
+        {
+            _reportedExpiry = true;
+            logger.LogWarning(
+                "Automatic replay expired for unconfirmed changes. Call IFailedExportRecovery.RetryAsync " +
+                "on this instance once it owns exports again, or run an export.");
+        }
     }
 
     private async Task WatchPromotionAsync(SubscriberChanges subscriber, CancellationToken token)
@@ -161,25 +198,21 @@ internal sealed class EntityIndexingQueue(
             {
                 await Task.Delay(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
 
+                bool finished;
                 lock (_sync)
                 {
                     token.ThrowIfCancellationRequested();
-                    if (cachePolicy!.IsOwner)
-                    {
-                        AppendChanges(subscriber.Take());
-                    }
-                    else
-                    {
+                    if (!TryResumeExports())
                         subscriber.Expire();
-                        if (subscriber.Count > 0)
-                            continue;
-                    }
 
-                    _subscriber = null;
+                    finished = subscriber.Count == 0;
+                    if (finished)
+                        _subscriber = null;
                 }
 
-                ScheduleFlush(allowBatching: true);
-                return;
+                ScheduleFlush(allowBatching: finished);
+                if (finished)
+                    return;
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -263,8 +296,8 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
-            if (_subscriber != null && cachePolicy?.IsOwner == true)
-                AppendChanges(_subscriber.Take());
+            if (_subscriber != null)
+                TryResumeExports();
 
             _tail = null;
             _pending.Enqueue(boundary);
@@ -463,6 +496,9 @@ internal sealed class EntityIndexingQueue(
         {
             switch (work)
             {
+                case Expired expired:
+                    _failed.RememberChanges(expired.Items);
+                    break;
                 case Changes changes:
                     await ApplyQueuedChangesAsync(changes.Items, token);
                     break;
@@ -576,6 +612,8 @@ internal sealed class EntityIndexingQueue(
             return new Changes(items);
         }
     }
+
+    private sealed record Expired(ExportChange[] Items) : Work;
 
     private sealed record Changes(ExportChange[] Items) : Work;
 

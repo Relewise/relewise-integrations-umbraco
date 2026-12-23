@@ -180,9 +180,10 @@ On a load-balanced site, set `UseContentCacheNotifications` to `true` on
 **all instances**. The integration checks Umbraco's server role. A single
 server or scheduling publisher exports refreshes. Subscribers retain recent
 refreshes locally without sending them to Relewise.
-During startup the integration waits up to two minutes for an unknown role
-to resolve. If it stays unknown, pending changes enter the same replay and
-recovery process used during a role change.
+During startup, refreshes wait in the same bounded replay window as subscriber
+changes. If this instance becomes a subscriber, those copies expire normally.
+If the window closes before the first election, check the warning log and run
+**Export** on the publisher.
 
 If you [load balance the backoffice](https://docs.umbraco.com/umbraco-cms/run-in-production/infrastructure-and-ops/server-setup/load-balancing/load-balancing-backoffice)
 and pin several instances to `SchedulingPublisher`, choose one to export
@@ -211,15 +212,16 @@ this is three minutes and ten seconds.
 
 The integration checks ownership before each automatic cache write and
 monitors the role while a batch runs. If ownership is lost or uncertain, it
-requests cancellation and queues unconfirmed changes for replay. A successful
-replay clears those changes from manual recovery.
+requests cancellation and queues unconfirmed changes for replay. A newer
+edit to the same page can share the replay, preserving any branch refresh.
 
-If the replay window expires first, call `IFailedExportRecovery.RetryAsync`
-on the same instance once it owns exports again. Only unconfirmed work queued
-for delivery remains eligible for manual recovery. Ordinary subscriber copies
-expire. Recovery is limited to the in-memory capacity and cannot survive a
-restart. Explicit exports and local permanent deletions do not depend on the
-cache publisher role.
+If the replay window expires for interrupted publisher work, the integration
+logs a warning and moves those changes to manual recovery. Call
+`IFailedExportRecovery.RetryAsync` on that instance once it owns exports
+again. Ordinary subscriber copies expire without entering recovery.
+Recovery is limited to the in-memory capacity and cannot survive a restart.
+Explicit exports and local permanent deletions do not depend on the cache
+publisher role.
 
 Cancellation cannot undo a write already accepted by Relewise. If the previous
 publisher finishes a delayed request after handover, verify the affected pages

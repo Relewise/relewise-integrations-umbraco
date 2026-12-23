@@ -6,7 +6,10 @@ using Microsoft.Extensions.Logging;
 namespace Relewise.Integrations.Umbraco.Indexing;
 
 // Owned by the queue under its lock. Keep only the keys and scope needed to reread the published cache.
-internal sealed class SubscriberChanges(ContentCacheExportPolicy policy, ILogger logger)
+internal sealed class SubscriberChanges(
+    ContentCacheExportPolicy policy,
+    ILogger logger,
+    Action<ExportChange[]>? recover = null)
 {
     private const int Capacity = 10_000;
     private readonly LinkedList<Entry> _recent = new();
@@ -14,9 +17,11 @@ internal sealed class SubscriberChanges(ContentCacheExportPolicy policy, ILogger
     private readonly TimeSpan _retention = policy.Retention;
     private bool _warned;
 
+    public bool AwaitingElection { get; set; }
+
     public int Count => _recent.Count;
 
-    public void Remember(ExportChange[] changes)
+    public void Remember(ExportChange[] changes, bool interrupted = false)
     {
         Expire();
         long now = policy.Timestamp;
@@ -25,7 +30,10 @@ internal sealed class SubscriberChanges(ContentCacheExportPolicy policy, ILogger
             if (_byKey.TryGetValue(change.Id, out LinkedListNode<Entry>? existing))
             {
                 _recent.Remove(existing);
-                existing.Value = new Entry(change.PreserveScope(existing.Value.Change), now);
+                existing.Value = new Entry(
+                    change.PreserveScope(existing.Value.Change),
+                    now,
+                    interrupted || existing.Value.Interrupted);
                 _recent.AddLast(existing);
                 continue;
             }
@@ -41,7 +49,7 @@ internal sealed class SubscriberChanges(ContentCacheExportPolicy policy, ILogger
                 }
             }
 
-            _byKey.Add(change.Id, _recent.AddLast(new Entry(change, now)));
+            _byKey.Add(change.Id, _recent.AddLast(new Entry(change, now, interrupted)));
         }
     }
 
@@ -53,8 +61,23 @@ internal sealed class SubscriberChanges(ContentCacheExportPolicy policy, ILogger
 
     public void Expire()
     {
+        List<ExportChange>? expired = null;
         while (_recent.First is { } first && policy.Elapsed(first.Value.Seen) >= _retention)
+        {
+            if (AwaitingElection)
+            {
+                logger.LogWarning("Startup refreshes expired before election. Run an export on the publisher.");
+                AwaitingElection = false;
+            }
+
+            if (first.Value.Interrupted)
+                (expired ??= []).Add(first.Value.Change);
+
             Forget(first.Value.Change.Id);
+        }
+
+        if (expired != null)
+            recover?.Invoke([.. expired]);
 
         if (_recent.Count < Capacity)
             _warned = false;
@@ -64,10 +87,11 @@ internal sealed class SubscriberChanges(ContentCacheExportPolicy policy, ILogger
     {
         Expire();
         ExportChange[] changes = [.. _recent.Select(item => item.Change)];
+        AwaitingElection = false;
         _recent.Clear();
         _byKey.Clear();
         return changes;
     }
 
-    private readonly record struct Entry(ExportChange Change, long Seen);
+    private readonly record struct Entry(ExportChange Change, long Seen, bool Interrupted);
 }

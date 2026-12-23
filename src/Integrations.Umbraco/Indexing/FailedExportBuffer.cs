@@ -42,7 +42,10 @@ internal sealed class FailedExportBuffer(ILogger logger)
             if (batch.Remaining != null)
                 CompleteChanges(batch);
 
-            RememberChanges(batch.Unconfirmed);
+            // The queue owns interrupted automatic work until its replay window closes.
+            if (batch.Recovering || batch.Ownership?.Lost != true || token.IsCancellationRequested)
+                RememberChanges(batch.Unconfirmed);
+
             throw;
         }
 
