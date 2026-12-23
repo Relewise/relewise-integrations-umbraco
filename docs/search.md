@@ -21,8 +21,9 @@ dotnet add package Relewise.Integrations.Umbraco.Search --version 17.*
 
 Use `18.*` for Umbraco 18 or `19.*` for Umbraco 19.
 
-`ConfigureSearch()` selects Umbraco Search indexing. Without that call, the
-integration continues exporting through publication notifications.
+`ConfigureSearch()` selects Umbraco Search indexing. Without that call, Core
+uses publish notifications by default or [content cache refreshes](../README.md#umbraco-cloud-content-transfers)
+when enabled. The cache setting has no effect on Umbraco Search indexing.
 
 Configure the SDK connection as shown in the [README](../README.md), then configure
 mapping and query providers independently:

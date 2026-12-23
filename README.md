@@ -183,7 +183,7 @@ refreshes locally without sending them to Relewise.
 During startup, refreshes wait in the same bounded replay window as subscriber
 changes. If this instance becomes a subscriber, those copies expire normally.
 If the window closes before the first election, check the warning log and run
-**Export** on the publisher.
+**Export all mapped entities** on the publisher.
 
 If you [load balance the backoffice](https://docs.umbraco.com/umbraco-cms/run-in-production/infrastructure-and-ops/server-setup/load-balancing/load-balancing-backoffice)
 and pin several instances to `SchedulingPublisher`, choose one to export
@@ -226,11 +226,13 @@ publisher finishes a delayed request after handover, verify the affected pages
 and republish any stale content.
 
 A promoted instance cannot know which writes the previous publisher completed.
-It can repeat recent writes and increase consumption during failover. After
-a restart, a capacity warning or a longer outage, check the dataset. Republish
-affected pages or run **Export** if the affected set is unknown. Verify permanent
-deletions separately. This fallback requires a surviving instance that received
-the refreshes and whose role changes automatically.
+It can repeat recent writes and increase consumption, especially if a manual
+export overlaps the handover. Replay requires a surviving instance that
+received the refreshes and whose role changes automatically.
+
+After a restart, a capacity warning or a longer outage, check the Dataset.
+Republish affected pages or run **Export all mapped entities** if the affected
+set is unknown. Verify permanent deletions separately.
 
 Cache exports wait for 350 ms without a new notification, up to ten seconds
 per burst. This lets the integration combine changes for the same key while
@@ -276,6 +278,10 @@ dashboard and select **Export all mapped entities**. This sends all published
 mapped data, so it can repeat successful writes and increase consumption.
 The integration does not keep a list of failed requests for later retry.
 
+A mapping error on any page can stop a full export, even if the page you
+wanted to recover maps correctly. Check the logs, correct the failing mapping
+or source data and rerun the export.
+
 A normal export reconciles availability without permanently deleting missing
 entities. Verify failed deletions separately. Only use **Maintenance** →
 **Export and permanently delete missing entities** when you intend to remove
@@ -301,6 +307,14 @@ Rerun failed explicit exports and rebuilds directly.
 
 ### Verifying transferred content
 
+1. If earlier transfers were missed, select **Export all mapped entities** once
+   in the receiving site's Relewise dashboard.
+2. Change a mapped page's title on the source site and transfer it. Confirm
+   the receiving site shows the new published title in the expected language.
+3. In My Relewise, open the receiving site's Dataset and check the same page
+   and language. The title should update without another manual export.
+   If it stays stale, check the [troubleshooting guide](docs/validation-and-troubleshooting.md#diagnose-common-symptoms).
+
 Check the receiving site when removing pages. A transfer of the remaining
 content does not tell Relewise to remove a page still published on that site.
 Unpublish or remove it on the receiving site and verify the corresponding
@@ -310,10 +324,6 @@ After restoring a branch from the recycle bin, check the published site as
 well as the editor. If children are still missing, republish the affected
 pages or force a branch republish after reviewing any pending drafts.
 Relewise follows the published cache and does not export draft values.
-
-Run **Export** once in the receiving site's Relewise dashboard to backfill missed
-changes. Transfer a page with a changed title and verify that the published title
-appears in the target Dataset without another manual export.
 
 ## Content IDs across environments
 

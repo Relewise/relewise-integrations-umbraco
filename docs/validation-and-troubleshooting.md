@@ -94,6 +94,8 @@ is still maintained. See [entity mapping](entity-mapping.md) for combined commer
 
 | Symptom | Check |
 | --- | --- |
+| A transfer succeeded but the Dataset still shows the old title | Check the receiving site's published page, language and Dataset. For Core exports, verify the [cache notification setting](../README.md#umbraco-cloud-content-transfers) and the publisher's logs. With `ConfigureSearch()`, check the [Search indexing flow](search.md) instead. |
+| Automatic delivery failed or the publisher changed during an export | Check the logs and verify the affected pages. Follow the [recovery steps](../README.md#after-an-export-fails) for missed updates. Verify permanent deletions separately. |
 | Mapper never runs | Check the Document Type alias, `UseMapper(...)` registration, export setting and published state. Restart after changing registration. |
 | Ordinary fields disappear | New entity mappers run after automatic or explicit mapping. Preserve fields you want to retain. Legacy `IContentTypeMapping` replaces field mapping and must supply those fields itself. |
 | A property is absent under AutoMap | Check its editor alias and registered converters. Register a suitable converter if the editor is not handled. |
