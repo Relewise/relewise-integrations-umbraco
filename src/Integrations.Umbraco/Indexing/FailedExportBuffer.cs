@@ -39,17 +39,10 @@ internal sealed class FailedExportBuffer(ILogger logger)
         }
         catch
         {
-            ExportChange[] pending = batch.Changes;
             if (batch.Remaining != null)
-            {
                 CompleteChanges(batch);
-                pending = [.. batch.Remaining.Select(key => new ExportChange(key, ExportChangeImpact.Refresh))];
-            }
 
-            if (!token.IsCancellationRequested && batch.Ownership?.TryDefer(pending) == true)
-                return;
-
-            RememberChanges(pending);
+            RememberChanges(batch.Unconfirmed);
             throw;
         }
 

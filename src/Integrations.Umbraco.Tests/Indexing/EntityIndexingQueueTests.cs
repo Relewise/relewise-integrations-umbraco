@@ -12,6 +12,7 @@ using Umbraco.Cms.Core.HostedServices;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Sync;
+using WorkChannel = System.Threading.Channels.Channel;
 
 namespace Relewise.Integrations.Umbraco.Tests.Indexing;
 
@@ -1047,7 +1048,8 @@ public class EntityIndexingQueueTests
         roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
         var content = Mock.Of<IContentService>();
 
-        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            fixture.Writer.RecoverAsync(content, CancellationToken.None));
         Assert.Empty(fixture.Batches);
 
         fixture.Operations.SetupSequence(value =>
@@ -1097,6 +1099,67 @@ public class EntityIndexingQueueTests
     }
 
     [Fact]
+    public async Task UnknownAtFlushReplaysTheBranchWithoutAnotherEditOrManualRetry()
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        var branch = new ExportChange(Guid.NewGuid(), ExportChangeImpact.RefreshWithDescendants);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var scheduled = WorkChannel.CreateUnbounded<Func<CancellationToken, Task>>();
+        fixture.Queue.Setup(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()))
+            .Callback<Func<CancellationToken, Task>>(work => scheduled.Writer.TryWrite(work));
+
+        fixture.Writer.EnqueueChanges([branch]);
+        Func<CancellationToken, Task> first = await scheduled.Reader.ReadAsync(timeout.Token);
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Unknown);
+        await first(CancellationToken.None);
+        Assert.Empty(fixture.Batches);
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        Func<CancellationToken, Task> replay = await scheduled.Reader.ReadAsync(timeout.Token);
+        await replay(CancellationToken.None);
+        await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
+        await stopping.CancelAsync();
+
+        Assert.Equal(branch, Assert.Single(Assert.Single(fixture.Batches)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExpiredReplayKeepsUnconfirmedPublisherWorkButDropsSubscriberCopies(bool failOnArrival)
+    {
+        using var stopping = new CancellationTokenSource();
+        var roles = new Mock<IServerRoleAccessor>();
+        var clock = new ReplayClock();
+        var policy = new ContentCacheExportPolicy(roles.Object, clock);
+        var fixture = new Fixture(policy, stopping.Token);
+        var key = Guid.NewGuid();
+        var content = Mock.Of<IContentService>();
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        if (failOnArrival)
+            roles.SetupGet(value => value.CurrentServerRole).Throws(new InvalidOperationException());
+
+        fixture.Writer.EnqueueChanges([Refresh(key)]);
+        roles.SetupGet(value => value.CurrentServerRole).Throws(new InvalidOperationException());
+        await fixture.Writer.ExecuteAsync(_ => Task.CompletedTask, CancellationToken.None);
+        Assert.Empty(fixture.Batches);
+
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Subscriber);
+        fixture.Writer.EnqueueChanges([Refresh(Guid.NewGuid())]);
+        clock.Advance(policy.Retention);
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await fixture.Writer.RecoverAsync(content, CancellationToken.None);
+        await stopping.CancelAsync();
+
+        Assert.Equal(key, Assert.Single(Assert.Single(fixture.Batches)).Id);
+    }
+
+    [Fact]
     public async Task DemotionCancelsAnInFlightAutomaticWriteAndRequeuesItsKey()
     {
         using var stopping = new CancellationTokenSource();
@@ -1136,14 +1199,18 @@ public class EntityIndexingQueueTests
     }
 
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    public async Task DemotionBeforeDeliveryPreservesOnlyUnconfirmedPages(int successfulRequests)
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    public async Task DemotionBeforeDeliveryPreservesOnlyUnconfirmedPages(int successfulRequests, bool expired)
     {
         using var stopping = new CancellationTokenSource();
         var roles = new Mock<IServerRoleAccessor>();
         roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
-        var fixture = new Fixture(new ContentCacheExportPolicy(roles.Object), stopping.Token);
+        var clock = new ReplayClock();
+        var policy = new ContentCacheExportPolicy(roles.Object, clock);
+        var fixture = new Fixture(policy, stopping.Token);
         MappedEntity[] entities = [.. Enumerable.Range(0, 3).Select(index =>
             new MappedEntity(Guid.NewGuid(), "article", $"id-{index}", new Product($"id-{index}"), synchronize: true))];
         var tracker = new Mock<ITracker>();
@@ -1175,7 +1242,11 @@ public class EntityIndexingQueueTests
         tracker.Verify(value => value.TrackAsync(It.IsAny<IEnumerable<Trackable>>(), It.IsAny<CancellationToken>()),
             Times.Exactly(successfulRequests));
 
+        if (expired)
+            clock.Advance(policy.Retention);
+
         roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.SchedulingPublisher);
+        await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
         await fixture.Writer.RecoverAsync(Mock.Of<IContentService>(), CancellationToken.None);
         await stopping.CancelAsync();
         Assert.Equal(entities.Skip(successfulRequests).Select(entity => entity.NodeKey), resumed);
@@ -1225,6 +1296,14 @@ public class EntityIndexingQueueTests
     private static ExportChange Refresh(Guid key)
     {
         return new ExportChange(key, ExportChangeImpact.Refresh, true);
+    }
+
+    private sealed class ReplayClock : TimeProvider
+    {
+        private long _ticks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+        public void Advance(TimeSpan duration) => Interlocked.Add(ref _ticks, duration.Ticks);
     }
 
     private sealed class Fixture

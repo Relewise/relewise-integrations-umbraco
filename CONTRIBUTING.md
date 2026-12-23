@@ -149,6 +149,10 @@ Use an isolated dataset and a staging topology matching Live. Keep the two tests
    while a tracking request is pending. Count canceled attempts separately from accepted
    writes and verify that the new owner delivers current content. Repeat with a partial batch
    and check that the interrupted writer resumes only unconfirmed pages.
+8. Return an unknown role at flush time and verify automatic replay without a new edit.
+   Keep the role unreadable beyond the replay window. After ownership returns, verify that
+   manual recovery sends only unconfirmed pages, skips expired subscriber copies and sends
+   no further requests on a second retry.
 
 On hosted Cloud, inspect each instance's logs and repeat the transfer after a restart.
 A local shared-database test cannot verify the platform's routing, Redis or restart behavior.

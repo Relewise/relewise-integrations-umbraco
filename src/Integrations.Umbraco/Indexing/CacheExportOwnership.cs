@@ -5,28 +5,19 @@ using System.Threading.Tasks;
 namespace Relewise.Integrations.Umbraco.Indexing;
 
 // One guard per automatic cache batch. A role regained later must never resume an old mapped payload.
-internal sealed class CacheExportOwnership(
-    ContentCacheExportPolicy policy,
-    Action<ExportChange[]>? defer = null)
+internal sealed class CacheExportOwnership(ContentCacheExportPolicy policy)
 {
     private volatile bool _lost;
 
+    public bool Lost => _lost;
+
     public void Check()
     {
-        if (policy.IsOwner && !_lost)
+        if (!_lost && policy.IsOwner)
             return;
 
         _lost = true;
         throw new OperationCanceledException("Umbraco cache export ownership changed.");
-    }
-
-    public bool TryDefer(ExportChange[] pending)
-    {
-        if (!_lost || defer == null)
-            return false;
-
-        defer(pending);
-        return true;
     }
 
     public async Task ApplyAsync(IEntityIndexingOperations indexing, ExportBatch batch, CancellationToken token)

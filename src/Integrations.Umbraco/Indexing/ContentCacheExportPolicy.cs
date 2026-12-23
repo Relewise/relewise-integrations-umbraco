@@ -20,7 +20,7 @@ internal sealed class ContentCacheExportPolicy(
     private long _lastChange;
     private int _lookupFailed;
 
-    public ServerRole? Role
+    private ServerRole? Role
     {
         get
         {
@@ -41,7 +41,15 @@ internal sealed class ContentCacheExportPolicy(
         }
     }
 
-    public bool IsOwner => Role is ServerRole.Single or ServerRole.SchedulingPublisher;
+    public bool IsOwner => Ownership == true;
+
+    // Unknown or unreadable roles may represent the only publisher. Only a known subscriber is speculative.
+    public bool? Ownership => Role switch
+    {
+        ServerRole.Single or ServerRole.SchedulingPublisher => true,
+        ServerRole.Subscriber => false,
+        _ => null
+    };
 
     public TimeSpan Retention
     {

@@ -9,7 +9,6 @@ using Relewise.Client.DataTypes;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.HostedServices;
 using Umbraco.Cms.Core.Services;
-using Umbraco.Cms.Core.Sync;
 
 namespace Relewise.Integrations.Umbraco.Indexing;
 
@@ -91,14 +90,14 @@ internal sealed class EntityIndexingQueue(
 
         lock (_sync)
         {
-            ServerRole? role = cachePolicy == null ? ServerRole.Single : cachePolicy.Role;
-            if (role is null or ServerRole.Subscriber)
+            bool? owner = cachePolicy == null ? true : cachePolicy.Ownership;
+            if (owner == false)
             {
                 RememberSubscriberChanges(snapshot);
                 return;
             }
 
-            if (_subscriber != null && role is ServerRole.Single or ServerRole.SchedulingPublisher)
+            if (_subscriber != null && owner == true)
                 AppendChanges(_subscriber.Take());
 
             AppendChanges(snapshot);
@@ -122,10 +121,23 @@ internal sealed class EntityIndexingQueue(
             _tail.Add(change);
     }
 
-    private void DeferChanges(ExportChange[] changes)
+    private async Task ApplyQueuedChangesAsync(ExportChange[] changes, CancellationToken token)
     {
-        lock (_sync)
-            RememberSubscriberChanges(changes);
+        var batch = new ExportBatch(changes)
+        {
+            Ownership = cachePolicy == null ? null : new CacheExportOwnership(cachePolicy)
+        };
+
+        try
+        {
+            await _failed.ApplyAsync(indexing, batch, token);
+        }
+        catch (Exception) when (batch.Ownership?.Lost == true && !token.IsCancellationRequested)
+        {
+            // The writer already retained unconfirmed keys for manual recovery. A successful replay clears them.
+            lock (_sync)
+                RememberSubscriberChanges([.. batch.Unconfirmed]);
+        }
     }
 
     private void RememberSubscriberChanges(ExportChange[] changes)
@@ -452,29 +464,7 @@ internal sealed class EntityIndexingQueue(
             switch (work)
             {
                 case Changes changes:
-                    // Recheck ownership after startup or a role change. Explicit exports and local
-                    // deletion notifications do not depend on distributed cache ownership.
-                    ServerRole? role = cachePolicy == null ? ServerRole.Single : cachePolicy.Role;
-                    if (role is ServerRole.Single or ServerRole.SchedulingPublisher)
-                    {
-                        var batch = new ExportBatch(changes.Items)
-                        {
-                            Ownership = cachePolicy == null ? null : new CacheExportOwnership(cachePolicy, DeferChanges)
-                        };
-                        await _failed.ApplyAsync(indexing, batch, token);
-                    }
-                    else if (role is null or ServerRole.Subscriber)
-                    {
-                        DeferChanges(changes.Items);
-                    }
-                    else if (role == ServerRole.Unknown)
-                    {
-                        _failed.RememberChanges(changes.Items);
-                        logger.LogWarning(
-                            "Umbraco has no server role. Call IFailedExportRecovery.RetryAsync on the publisher " +
-                            "after the role is resolved or run an export.");
-                    }
-
+                    await ApplyQueuedChangesAsync(changes.Items, token);
                     break;
                 case Deletion deletion:
                     if (deletion.Entities.Length > 0)

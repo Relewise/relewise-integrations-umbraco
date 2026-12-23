@@ -28,6 +28,9 @@ internal sealed class ExportBatch(ExportChange[] changes)
     public bool Recovering { get; init; }
     public Dictionary<Guid, Exception> MappingErrors { get; } = new();
     public IEnumerable<Guid>? Remaining { get; private set; }
+    public IEnumerable<ExportChange> Unconfirmed =>
+        Remaining?.Select(key => new ExportChange(key, ExportChangeImpact.Refresh)) ?? Changes;
+
     public IEnumerable<Guid> Delivered { get; private set; } = [];
 
     public static int RequestLimit(ITracker tracker)
