@@ -256,10 +256,13 @@ Cache exports wait for 350 ms without a new notification, up to ten seconds
 per burst. This lets the integration combine changes for the same key while
 Umbraco processes a distributed batch. The limit covers batching only.
 Startup, role election and worker availability can add time. Changes arriving
-after processing starts can trigger further exports. Consecutive single-page
-deletions can share a request in groups of up to 100. Branch refreshes
-and publication changes also refresh descendants so their URLs and visibility
+after processing starts can trigger further exports. Branch refreshes and
+publication changes also refresh descendants so their URLs and visibility
 follow the parent. Other node refreshes update only that page.
+
+In all export modes, the queue can combine consecutive single-page deletions
+into groups of up to 100. Only deletions already waiting together can share a
+batch. A parent refresh, content change or explicit export starts a new group.
 
 ### Integration retries and recovery
 

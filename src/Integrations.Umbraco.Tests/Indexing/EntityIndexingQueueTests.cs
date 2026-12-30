@@ -196,36 +196,52 @@ public class EntityIndexingQueueTests
         Assert.Single(fixture.Batches);
     }
 
-    [Fact]
-    public async Task ConsecutiveBranchDeletionsAreBatchedWithoutCrossingAParentRefresh()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConsecutiveBranchDeletionsAreBatchedWithoutCrossingAParentRefresh(bool cacheEnabled)
     {
         var roles = Mock.Of<IServerRoleAccessor>(value => value.CurrentServerRole == ServerRole.Single);
         using var stopping = new CancellationTokenSource();
-        var fixture = new Fixture(new ContentCacheExportPolicy(roles), stopping.Token);
-        var sizes = new List<int>();
-        fixture.Operations.Setup(value =>
-                value.DeleteAsync(It.IsAny<IEnumerable<DeletedEntity>>(), It.IsAny<CancellationToken>()))
-            .Callback<IEnumerable<DeletedEntity>, CancellationToken>((items, _) =>
-            {
-                sizes.Add(items.Count());
-                fixture.Calls.Add("delete");
-            })
-            .Returns(Task.CompletedTask);
+        ContentCacheExportPolicy? policy = cacheEnabled ? new ContentCacheExportPolicy(roles) : null;
+        var fixture = new Fixture(policy, stopping.Token);
+        var expected = new List<DeletedEntity>();
 
         for (var i = 0; i < 503; i++)
         {
             var entity = new DeletedEntity(typeof(Product), $"page-{i}", Guid.NewGuid(), Synchronize: true);
+            expected.Add(entity);
             fixture.Writer.EnqueueDeletion([entity], []);
         }
 
         fixture.Writer.EnqueueDeletion([], [Guid.NewGuid()]);
         var last = new DeletedEntity(typeof(Product), "last", Guid.NewGuid(), Synchronize: true);
+        expected.Add(last);
         fixture.Writer.EnqueueDeletion([last], []);
         await fixture.Writer.RebuildAsync(permanentlyDelete: false);
         await stopping.CancelAsync();
 
-        Assert.Equal([100, 100, 100, 100, 100, 3, 1], sizes);
+        Assert.Equal([100, 100, 100, 100, 100, 3, 1], fixture.Deletions.Select(batch => batch.Length));
+        Assert.Equal(expected, fixture.Deletions.SelectMany(batch => batch));
         Assert.Equal(["delete", "export", "delete", "rebuild"], fixture.Calls.TakeLast(4));
+    }
+
+    [Fact]
+    public async Task DeletionBatchesRespectTheLimitAndStopAtInterveningChanges()
+    {
+        var fixture = new Fixture();
+        DeletedEntity[] pages = [.. Enumerable.Range(0, 103).Select(index =>
+            new DeletedEntity(typeof(Product), $"page-{index}", Guid.NewGuid(), Synchronize: true))];
+        fixture.Writer.EnqueueDeletion(pages[..99], []);
+        fixture.Writer.EnqueueDeletion(pages[99..101], []);
+        fixture.Writer.EnqueueChanges([Refresh(Guid.NewGuid())]);
+        fixture.Writer.EnqueueDeletion([pages[101]], []);
+        fixture.Writer.EnqueueDeletion([pages[102]], []);
+        await fixture.DrainAsync();
+
+        Assert.Equal([99, 2, 2], fixture.Deletions.Select(batch => batch.Length));
+        Assert.Equal(pages, fixture.Deletions.SelectMany(batch => batch));
+        Assert.Equal(["delete", "delete", "changes", "delete"], fixture.Calls);
     }
 
     [Fact]
@@ -1058,6 +1074,7 @@ public class EntityIndexingQueueTests
         public Mock<ILogger<EntityIndexingQueue>> Logger { get; } = new();
         public Queue<Func<CancellationToken, Task>> Scheduled { get; } = new();
         public List<string> Calls { get; } = [];
+        public List<DeletedEntity[]> Deletions { get; } = [];
         public List<ExportChange[]> Batches { get; } = [];
         public EntityIndexingQueue Writer { get; }
 
@@ -1077,7 +1094,11 @@ public class EntityIndexingQueueTests
                 .Returns(Task.CompletedTask);
             Operations.Setup(value =>
                     value.DeleteAsync(It.IsAny<IEnumerable<DeletedEntity>>(), It.IsAny<CancellationToken>()))
-                .Callback(() => Calls.Add("delete"))
+                .Callback<IEnumerable<DeletedEntity>, CancellationToken>((items, _) =>
+                {
+                    Calls.Add("delete");
+                    Deletions.Add([.. items]);
+                })
                 .Returns(Task.CompletedTask);
             Operations.Setup(value => value.ExportAsync(
                     It.IsAny<IEnumerable<Guid>>(),

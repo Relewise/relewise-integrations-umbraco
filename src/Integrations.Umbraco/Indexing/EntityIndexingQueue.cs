@@ -404,7 +404,7 @@ internal sealed class EntityIndexingQueue(
             if (!_pending.TryPeek(out Work? work))
                 return null;
 
-            if (work is Deletion { Parents.Length: 0 } && cachePolicy != null)
+            if (work is Deletion { Parents.Length: 0 })
                 return TakeDeletionBatch();
 
             if (work is not PendingChanges pending)
