@@ -363,22 +363,34 @@ public class ExportSystemRegistrationTests
     {
         var exports = new Mock<IExportSystem>();
         exports.SetupGet(value => value.UsesContentNotifications).Returns(notifications);
-        ExportChange[]? received = null;
+        var received = new List<ExportChange>();
         exports.Setup(value => value.EnqueueChanges(It.IsAny<IEnumerable<ExportChange>>()))
-            .Callback<IEnumerable<ExportChange>>(items => received = [.. items]);
+            .Callback<IEnumerable<ExportChange>>(received.AddRange);
         var content = new Mock<IContent>();
         var key = Guid.NewGuid();
         content.SetupGet(value => value.Key).Returns(key);
         content.SetupGet(value => value.Published).Returns(true);
-        var handler = new ContentExportNotificationHandler(exports.Object, Mock.Of<ICoreScopeProvider>());
+        var scopes = new Mock<ICoreScopeProvider>();
+        var handler = new ContentExportNotificationHandler(exports.Object, scopes.Object);
+
         handler.Handle(new ContentPublishedNotification(content.Object, new EventMessages()));
+        handler.Handle(new ContentMovedToRecycleBinNotification(
+            [new MoveToRecycleBinEventInfo<IContent>(content.Object, "-1,42")], new EventMessages()));
+
         if (notifications)
         {
-            Assert.Equal(key, Assert.Single(received!).Id);
+            Assert.Equal(
+                [
+                    new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: true),
+                    new ExportChange(key, ExportChangeImpact.Remove, Published: true)
+                ],
+                received);
         }
         else
         {
-            Assert.Null(received);
+            Assert.Empty(received);
+            scopes.VerifyNoOtherCalls();
+            exports.Verify(value => value.EnqueueChanges(It.IsAny<IEnumerable<ExportChange>>()), Times.Never);
         }
     }
 
