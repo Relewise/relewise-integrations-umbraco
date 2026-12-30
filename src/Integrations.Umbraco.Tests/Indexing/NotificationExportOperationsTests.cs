@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Moq;
+using Moq.Language.Flow;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
 using Relewise.Client.Extensions;
@@ -215,6 +217,64 @@ public class NotificationExportOperationsTests
         Assert.Equal(2, kinds.Length);
         Assert.Contains(ContentAdministrativeAction.UpdateKind.Disable, kinds);
         Assert.Contains(ContentAdministrativeAction.UpdateKind.Delete, kinds);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MappingFailureLogsTheSourceAndPreservesTheOriginalException(bool cancel)
+    {
+        using var stopping = new CancellationTokenSource();
+        var error = new FormatException("Invalid field");
+        var mapper = new Mock<IEntityMapper<Brand>>();
+        ISetup<IEntityMapper<Brand>, Task> setup = mapper.Setup(value =>
+            value.MapAsync(It.IsAny<EntityMappingContext<Brand>>(), It.IsAny<CancellationToken>()));
+        if (cancel)
+        {
+            setup.Callback(stopping.Cancel).ThrowsAsync(new OperationCanceledException(stopping.Token));
+        }
+        else
+        {
+            setup.ThrowsAsync(error);
+        }
+
+        await using var fixture = new Fixture(
+            services => services.AddSingleton(mapper.Object),
+            options => options.MapBrand("article", mapping =>
+            {
+                mapping.AdministrativeActions = AdministrativeActionPolicy.None();
+                mapping.UseMapper<IEntityMapper<Brand>>();
+            }));
+        IPublishedContent node = fixture.PublishedArticle();
+        IEnumerable<Guid> ancestors = [];
+        fixture.Navigation.Setup(value => value.TryGetAncestorsKeys(node.Key, out ancestors)).Returns(true);
+
+        var logger = new Mock<ILogger<EntityIndexingQueue>>();
+        var queue = new EntityIndexingQueue(
+            fixture.Exports,
+            Mock.Of<IBackgroundTaskQueue>(),
+            Mock.Of<IHostApplicationLifetime>(),
+            logger.Object);
+
+        Task export = queue.RebuildAsync(token: stopping.Token);
+        if (cancel)
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => export);
+            Assert.Empty(logger.Invocations);
+        }
+        else
+        {
+            Assert.Same(error, await Assert.ThrowsAsync<FormatException>(() => export));
+            IInvocation log = Assert.Single(logger.Invocations);
+            Assert.Equal(LogLevel.Error, log.Arguments[0]);
+            Assert.Same(error, log.Arguments[3]);
+            var fields = Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object?>>>(log.Arguments[2]);
+            Assert.Contains(new KeyValuePair<string, object?>("NodeKey", node.Key), fields);
+            Assert.Contains(new KeyValuePair<string, object?>("DocumentTypeAlias", "article"), fields);
+            Assert.Contains("Export all mapped entities", log.Arguments[2]?.ToString());
+        }
+
+        Assert.Empty(fixture.Sent);
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Relewise.Client.DataTypes;
+using Relewise.Integrations.Umbraco.Mapping;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
 using Umbraco.Cms.Core.HostedServices;
 
@@ -483,6 +484,8 @@ internal sealed class EntityIndexingQueue(
         }
         catch (Exception error)
         {
+            var mapping = error as EntityMappingException;
+            Exception cause = mapping?.InnerException ?? error;
             bool cancelled =
                 error is OperationCanceledException &&
                 (token.IsCancellationRequested || work is Boundary { Token.IsCancellationRequested: true });
@@ -495,7 +498,7 @@ internal sealed class EntityIndexingQueue(
                 }
                 else
                 {
-                    boundary.Completion.TrySetException(error);
+                    boundary.Completion.TrySetException(cause);
                     // Observe even if its caller cancelled while waiting for the writer.
                     _ = boundary.Completion.Task.Exception;
                 }
@@ -503,10 +506,20 @@ internal sealed class EntityIndexingQueue(
 
             if (!cancelled || (work is not Boundary && !lifetime.ApplicationStopping.IsCancellationRequested))
             {
-                logger.LogError(
-                    error,
-                    "Relewise indexing failed. Fix the cause and run Export all mapped entities in the " +
-                    "Relewise dashboard. Verify permanent deletions separately.");
+                const string guidance = "Fix the cause and run Export all mapped entities in the " +
+                                        "Relewise dashboard. Verify permanent deletions separately.";
+                if (mapping != null)
+                {
+                    logger.LogError(
+                        cause,
+                        "Relewise mapping failed for node {NodeKey} ({DocumentTypeAlias}). " + guidance,
+                        mapping.NodeKey,
+                        mapping.DocumentTypeAlias);
+                }
+                else
+                {
+                    logger.LogError(error, "Relewise indexing failed. " + guidance);
+                }
             }
         }
         finally

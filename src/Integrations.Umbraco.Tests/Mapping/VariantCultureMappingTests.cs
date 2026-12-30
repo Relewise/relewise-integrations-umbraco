@@ -13,11 +13,15 @@ namespace Relewise.Integrations.Umbraco.Tests.Mapping;
 public class VariantCultureMappingTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task MapsPublishedChildrenAcrossCulturesAndRetainsOnlyParentCultures(bool englishOnly, bool excluded)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public async Task MapsPublishedChildrenAcrossCulturesAndRetainsOnlyParentCultures(
+        bool englishOnly,
+        bool excluded,
+        bool missingVariantId)
     {
         IPublishedContent product = Node("product", "en-US", "da-DK");
         IPublishedContent english = Node("variant", "en-US");
@@ -70,7 +74,11 @@ public class VariantCultureMappingTests
             options.MapProduct("product", mapping =>
             {
                 mapping.AdministrativeActions = AdministrativeActionPolicy.None();
-                mapping.VariantsFromChildren("variant");
+                mapping.VariantsFromChildren("variant", variant =>
+                {
+                    if (missingVariantId)
+                        variant.IdFromProperty("missing");
+                });
             });
         });
         services.AddSingleton<RelewiseUmbracoConfiguration>();
@@ -83,13 +91,22 @@ public class VariantCultureMappingTests
             operation.ExcludedSources.Add(english.Key);
 
         string[] cultures = englishOnly ? ["en-US"] : ["en-US", "da-DK"];
-        MappedEntity mapped = await new EntityMapper(configuration).MapAsync(
+        Task<MappedEntity> result = new EntityMapper(configuration).MapAsync(
             product,
             configuration.Mappings["product"],
             operation,
             version: 123,
             publishedCultures: cultures);
+        if (missingVariantId)
+        {
+            var failure = await Assert.ThrowsAsync<EntityMappingException>(() => result);
+            Assert.Equal(danish.Key, failure.NodeKey);
+            Assert.Equal("variant", failure.DocumentTypeAlias);
+            Assert.IsType<InvalidOperationException>(failure.InnerException);
+            return;
+        }
 
+        MappedEntity mapped = await result;
         Guid[] expected = englishOnly ? [english.Key, invariant.Key] : [danish.Key, english.Key, invariant.Key];
         cache.Verify(value => value.GetById(preview: false, draftKey), Times.Never);
         cache.Verify(value => value.GetById(preview: false, unpublishedAncestorKey), Times.Never);

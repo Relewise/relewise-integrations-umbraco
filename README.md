@@ -297,9 +297,10 @@ dashboard and select **Export all mapped entities**. This sends all published
 mapped data, so it can repeat successful writes and increase consumption.
 The integration does not keep a list of failed requests for later retry.
 
-A mapping error on any page can stop a full export, even if the page you
-wanted to recover maps correctly. Check the logs, correct the failing mapping
-or source data and rerun the export.
+A mapping error on one page can stop a branch or full export. Look for
+`NodeKey` and `DocumentTypeAlias` in the mapping error log to identify the
+affected Umbraco document. Correct the mapping or source data and rerun
+the export.
 
 A normal export reconciles availability without permanently deleting missing
 entities. Verify failed deletions separately. Only use **Maintenance** →
