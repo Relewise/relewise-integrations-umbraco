@@ -13,13 +13,17 @@ using Umbraco.Cms.Core.Services;
 namespace Relewise.Integrations.Umbraco.Indexing;
 
 // The serialized writer shares delivery and versioning across notification and Search exports.
-internal abstract class EntityIndexingOperations(IServiceScopeFactory scopeFactory, TimeProvider? clock)
+internal abstract class EntityIndexingOperations(
+    IServiceScopeFactory scopeFactory,
+    IntegrationTransport transport,
+    TimeProvider? clock)
     : IEntityIndexingOperations
 {
     private long _lastAutomaticVersion;
     private long _lastExportVersion;
 
     protected IServiceScopeFactory ScopeFactory { get; } = scopeFactory;
+    protected IntegrationTransport Transport { get; } = transport;
 
     public Task ApplyChangesAsync(ExportChange[] changes, CancellationToken token) =>
         ApplyChangesAsync(new ExportBatch(changes), token);
@@ -54,7 +58,7 @@ internal abstract class EntityIndexingOperations(IServiceScopeFactory scopeFacto
         await using AsyncServiceScope scope = ScopeFactory.CreateAsyncScope();
 
         var clients = scope.ServiceProvider.GetRequiredService<IRelewiseClientFactory>();
-        ITracker tracker = IntegrationTransport.GetTracker(clients, scope.ServiceProvider);
+        ITracker tracker = Transport.GetTracker(clients);
 
         await EntityExportDelivery.DeleteAsync(clients, tracker, entities, token);
     }

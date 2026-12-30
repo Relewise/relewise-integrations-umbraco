@@ -742,6 +742,7 @@ public class SearchExportOperationsTests
             services.AddSingleton(Mock.Of<IDocumentNavigationQueryService>());
             services.AddScoped<UmbracoSearchExportSource>();
             services.AddSingleton(Mock.Of<IContentService>());
+            services.AddSingleton<IntegrationTransport>();
             services.AddSingleton<SearchExportOperations>();
             configureServices?.Invoke(services);
             Services = services.BuildServiceProvider(

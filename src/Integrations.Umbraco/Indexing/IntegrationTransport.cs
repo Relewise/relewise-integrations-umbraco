@@ -1,7 +1,6 @@
 using System;
 using System.Net.Http;
 using System.Threading;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
 using Polly;
@@ -24,11 +23,11 @@ internal sealed class IntegrationTransport : IDisposable
         _client = CreateClient(handler, retries);
     }
 
-    public static ITracker GetTracker(IRelewiseClientFactory clients, IServiceProvider services)
+    public ITracker GetTracker(IRelewiseClientFactory clients)
     {
         var tracker = clients.GetClient<ITracker>(Constants.ClientNames.Integration);
-        if (services.GetService<IntegrationTransport>()?._client is { } client)
-            tracker.OverriddenHttpClient ??= client;
+        if (_client != null)
+            tracker.OverriddenHttpClient ??= _client;
 
         return tracker;
     }

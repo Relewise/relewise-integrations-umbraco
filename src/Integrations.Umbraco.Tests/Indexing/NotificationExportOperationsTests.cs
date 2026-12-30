@@ -26,6 +26,7 @@ using Umbraco.Cms.Core.Services.Navigation;
 using Umbraco.Cms.Core.Sync;
 using Umbraco.Cms.Core.Web;
 using Payload = Umbraco.Cms.Core.Cache.ContentCacheRefresher.JsonPayload;
+using PublicAccess = Umbraco.Cms.Core.Constants.Conventions.PublicAccess;
 
 namespace Relewise.Integrations.Umbraco.Tests.Indexing;
 
@@ -294,6 +295,68 @@ public class NotificationExportOperationsTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CollectionResolvesAccessServicesOncePerExportAndOnlyForRequiredRules(bool restricted)
+    {
+        var navigationResolutions = 0;
+        var accessResolutions = 0;
+        var memberResolutions = 0;
+        var groupResolutions = 0;
+        var access = new Mock<IPublicAccessService>();
+        if (restricted)
+        {
+            var entry = new PublicAccessEntry(
+                Guid.NewGuid(),
+                protectedNodeId: 42,
+                loginNodeId: 43,
+                noAccessNodeId: 44,
+                []);
+            entry.AddRule("first", PublicAccess.MemberUsernameRuleType);
+            entry.AddRule("second", PublicAccess.MemberUsernameRuleType);
+            entry.AddRule("buyers", PublicAccess.MemberRoleRuleType);
+            entry.AddRule("editors", PublicAccess.MemberRoleRuleType);
+            access.Setup(value => value.GetEntryForContent(It.IsAny<string>())).Returns(entry);
+        }
+
+        await using var fixture = new Fixture(services =>
+        {
+            services.AddTransient(_ =>
+            {
+                navigationResolutions++;
+                return Mock.Of<IDocumentNavigationQueryService>();
+            });
+            services.AddTransient(_ =>
+            {
+                accessResolutions++;
+                return access.Object;
+            });
+            services.AddTransient(_ =>
+            {
+                memberResolutions++;
+                return Mock.Of<IMemberService>();
+            });
+            services.AddTransient(_ =>
+            {
+                groupResolutions++;
+                return Mock.Of<IMemberGroupService>();
+            });
+        });
+
+        Guid[] keys = [fixture.PublishedArticle().Key, fixture.PublishedArticle().Key];
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            await fixture.Exports.ExportAsync(keys);
+            Assert.Equal(attempt, navigationResolutions);
+            Assert.Equal(attempt, accessResolutions);
+            Assert.Equal(restricted ? attempt : 0, memberResolutions);
+            Assert.Equal(restricted ? attempt : 0, groupResolutions);
+        }
+
+        access.Verify(value => value.GetEntryForContent(It.IsAny<string>()), Times.Exactly(4));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ContentServicesAreResolvedAndAsynchronouslyDisposedPerOperation(bool fail)
@@ -394,6 +457,7 @@ public class NotificationExportOperationsTests
             services.AddSingleton(contexts.Object);
             services.AddSingleton(Navigation.Object);
             services.AddSingleton(Mock.Of<IPublicAccessService>());
+            services.AddSingleton<IntegrationTransport>();
             services.AddSingleton<NotificationExportOperations>();
             configure?.Invoke(services);
             _services = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });

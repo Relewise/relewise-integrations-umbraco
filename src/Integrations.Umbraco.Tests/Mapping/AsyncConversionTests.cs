@@ -113,18 +113,24 @@ public class AsyncConversionTests
 
         await using ServiceProvider root =
             services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
-        IReadOnlyDictionary<string, DataValue?> result = await root.GetRequiredService<IRelewisePropertyConverter>()
-            .ConvertAsync([Property("value", "Umbraco.TextBox", _ => "original")], ["en-US"]);
+        var converter = root.GetRequiredService<IRelewisePropertyConverter>();
+        IPublishedProperty property = Property("value", "Umbraco.TextBox", _ => "original");
+
+        IReadOnlyDictionary<string, DataValue?> result = await converter.ConvertAsync([property], ["en-US"]);
 
         Assert.Equal("override", result["value"]!.ValueAs<string>());
         Assert.NotNull(observed);
+        Assert.True(observed.Disposed);
+
+        ScopedConverter first = observed;
+        await converter.ConvertAsync([property], ["en-US"]);
+        Assert.NotSame(first, observed);
         Assert.True(observed.Disposed);
 
         using var cancellation = new CancellationTokenSource();
 
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() =>
-            root.GetRequiredService<IRelewisePropertyConverter>()
-                .ConvertAsync([Property("value", "Umbraco.TextBox", _ => "original")], ["en-US"], cancellation.Token));
+            converter.ConvertAsync([property], ["en-US"], cancellation.Token));
     }
 }

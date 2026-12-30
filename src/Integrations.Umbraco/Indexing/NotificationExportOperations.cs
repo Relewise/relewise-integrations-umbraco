@@ -26,7 +26,8 @@ internal sealed class NotificationExportOperations(
     IServiceScopeFactory scopeFactory,
     RelewiseUmbracoConfiguration configuration,
     ILogger<NotificationExportOperations> logger,
-    TimeProvider? clock = null) : EntityIndexingOperations(scopeFactory, clock)
+    IntegrationTransport transport,
+    TimeProvider? clock = null) : EntityIndexingOperations(scopeFactory, transport, clock)
 {
     protected override async Task RunAsync(
         IEnumerable<Guid> keys,
@@ -57,11 +58,14 @@ internal sealed class NotificationExportOperations(
                 .EnsureUmbracoContext();
 
             var clients = services.GetRequiredService<IRelewiseClientFactory>();
-            ITracker tracker = IntegrationTransport.GetTracker(clients, services);
+            ITracker tracker = Transport.GetTracker(clients);
+            var contentService = services.GetRequiredService<IContentService>();
+
             HashSet<Guid> requested = [.. keys];
             (ExportSourceBatch collected, HashSet<Guid> aggregateChildren) = await CollectAsync(
                 services,
                 context.UmbracoContext,
+                contentService,
                 requested,
                 batch?.Changes,
                 rebuild,
@@ -103,7 +107,7 @@ internal sealed class NotificationExportOperations(
             {
                 (Guid[] Keys, bool Delete)[] removals = rebuild
                     ? [(Keys: unavailable, Delete: permanentlyDelete)]
-                    : ResolveRemovals(services.GetRequiredService<IContentService>(), unavailable, token);
+                    : ResolveRemovals(contentService, unavailable, token);
 
                 await EntityExportDelivery.ReconcileAsync(
                     clients,
@@ -127,6 +131,7 @@ internal sealed class NotificationExportOperations(
     private async Task<(ExportSourceBatch Batch, HashSet<Guid> Variants)> CollectAsync(
         IServiceProvider services,
         IUmbracoContext context,
+        IContentService contentService,
         HashSet<Guid> keys,
         ExportChange[]? changes,
         bool rebuild,
@@ -134,7 +139,6 @@ internal sealed class NotificationExportOperations(
     {
         var batch = new ExportSourceBatch();
         var variants = new HashSet<Guid>();
-        var contentService = services.GetRequiredService<IContentService>();
         var navigation = services.GetRequiredService<IDocumentNavigationQueryService>();
         if (rebuild)
         {
@@ -193,9 +197,10 @@ internal sealed class NotificationExportOperations(
             }
         }
 
-        var publication = new PublishedCultureResolver(
-            services.GetRequiredService<IDocumentNavigationQueryService>(),
-            context.Content);
+        var publication = new PublishedCultureResolver(navigation, context.Content);
+        IPublicAccessService? publicAccess = null;
+        IMemberService? members = null;
+        IMemberGroupService? groups = null;
         var identities = new Dictionary<(string Type, string Value), Guid?>();
         foreach (Guid key in keys)
         {
@@ -206,8 +211,8 @@ internal sealed class NotificationExportOperations(
                 continue;
 
             string?[] cultures = publication.Resolve(node);
-            PublicAccessEntry? protection =
-                services.GetRequiredService<IPublicAccessService>().GetEntryForContent(node.Path);
+            publicAccess ??= services.GetRequiredService<IPublicAccessService>();
+            PublicAccessEntry? protection = publicAccess.GetEntryForContent(node.Path);
             var access = new List<Guid>();
             foreach (PublicAccessRule rule in protection?.Rules ?? [])
             {
@@ -216,15 +221,18 @@ internal sealed class NotificationExportOperations(
                 (string, string) identity = (rule.RuleType, rule.RuleValue);
                 if (!identities.TryGetValue(identity, out Guid? id))
                 {
-                    id = rule.RuleType switch
+                    switch (rule.RuleType)
                     {
-                        PublicAccess.MemberUsernameRuleType =>
-                            services.GetRequiredService<IMemberService>().GetByUsername(rule.RuleValue)?.Key,
-                        PublicAccess.MemberRoleRuleType =>
-                            (await services.GetRequiredService<IMemberGroupService>().GetByNameAsync(rule.RuleValue))
-                            ?.Key,
-                        _ => null
-                    };
+                        case PublicAccess.MemberUsernameRuleType:
+                            members ??= services.GetRequiredService<IMemberService>();
+                            id = members.GetByUsername(rule.RuleValue)?.Key;
+                            break;
+                        case PublicAccess.MemberRoleRuleType:
+                            groups ??= services.GetRequiredService<IMemberGroupService>();
+                            id = (await groups.GetByNameAsync(rule.RuleValue))?.Key;
+                            break;
+                    }
+
                     identities.Add(identity, id);
                 }
 

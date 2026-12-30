@@ -2,9 +2,11 @@
 
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
+using Relewise.Client.Extensions;
 using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.Services;
 using Umbraco.Cms.Core.HostedServices;
@@ -93,7 +95,11 @@ public class ExportServiceCompatibilityTests
                 queue.ExportAsync(keys, kind, version, token));
         exports.Setup(value => value.RebuildAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .Returns((bool permanent, CancellationToken token) => queue.RebuildAsync(permanent, token));
-        IExportContentService service = new ExportContentService(exports.Object, Mock.Of<IServiceProvider>());
+        using var transport = new IntegrationTransport(Options.Create(new IntegrationRetryOptions()));
+        IExportContentService service = new ExportContentService(
+            exports.Object,
+            Mock.Of<IRelewiseClientFactory>(),
+            transport);
         var content = new ExportContent([page.Object], ContentUpdate.UpdateKind.ReplaceProvidedProperties, 42);
         var rebuild = new ExportAllContent(true);
 

@@ -27,7 +27,8 @@ internal sealed class SearchExportOperations(
     IServiceScopeFactory scopeFactory,
     RelewiseUmbracoConfiguration configuration,
     ILogger<SearchExportOperations> logger,
-    TimeProvider? clock = null) : EntityIndexingOperations(scopeFactory, clock)
+    IntegrationTransport transport,
+    TimeProvider? clock = null) : EntityIndexingOperations(scopeFactory, transport, clock)
 {
     public const string IndexAlias = "Relewise_MappedEntities";
 
@@ -63,7 +64,7 @@ internal sealed class SearchExportOperations(
                 .EnsureUmbracoContext();
 
             var clients = services.GetRequiredService<IRelewiseClientFactory>();
-            ITracker tracker = IntegrationTransport.GetTracker(clients, services);
+            ITracker tracker = Transport.GetTracker(clients);
             var exportSource = services.GetRequiredService<UmbracoSearchExportSource>();
 
             await using var operation = new MappingOperation(services, token) { FullRebuild = rebuild };

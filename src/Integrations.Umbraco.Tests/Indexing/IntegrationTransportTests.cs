@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Moq;
 using Relewise.Client;
 using Relewise.Client.DataTypes;
 using Relewise.Client.Extensions;
@@ -10,11 +11,32 @@ using Relewise.Client.Extensions.DependencyInjection;
 using Relewise.Client.Requests;
 using Relewise.Integrations.Umbraco.Indexing;
 using Relewise.Integrations.Umbraco.NotificationHandlers;
+using Relewise.Integrations.Umbraco.Services;
 
 namespace Relewise.Integrations.Umbraco.Tests.Indexing;
 
 public class IntegrationTransportTests
 {
+    [Fact]
+    public void ExportServiceHandlesMissingConfigurationAndPreservesCustomTrackerClient()
+    {
+        using var client = new HttpClient();
+        var tracker = new Tracker(Guid.NewGuid(), "test", "https://localhost/") { OverriddenHttpClient = client };
+        var clients = new Mock<IRelewiseClientFactory>();
+        clients.SetupSequence(factory => factory.GetClient<ITracker>(Constants.ClientNames.Integration))
+            .Throws<InvalidOperationException>()
+            .Throws<ArgumentException>()
+            .Returns(tracker);
+
+        using var transport = new IntegrationTransport(Options.Create(new IntegrationRetryOptions()));
+        var exporter = new ExportContentService(Mock.Of<IExportSystem>(), clients.Object, transport);
+
+        Assert.Null(exporter.GetTrackerOrNull());
+        Assert.Null(exporter.GetTrackerOrNull());
+        Assert.Same(tracker, exporter.GetTrackerOrNull());
+        Assert.Same(client, tracker.OverriddenHttpClient);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -36,7 +58,8 @@ public class IntegrationTransportTests
 
         using ServiceProvider provider = services.BuildServiceProvider();
         var clients = provider.GetRequiredService<IRelewiseClientFactory>();
-        ITracker tracker = IntegrationTransport.GetTracker(clients, provider);
+        var transport = provider.GetRequiredService<IntegrationTransport>();
+        ITracker tracker = transport.GetTracker(clients);
 
         Assert.Equal(disable, tracker.OverriddenHttpClient == null);
         Assert.Null(clients.GetClient<ITracker>(Constants.ClientNames.BehavioralTracking).OverriddenHttpClient);
