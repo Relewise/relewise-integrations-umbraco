@@ -172,9 +172,27 @@ site's `appsettings.json` and restart the site.
 }
 ```
 
-This switches automatic exports to content cache refreshes for both transfers
-and normal edits. The setting defaults to false and does not change indexing
-through `ConfigureSearch()`.
+You can also configure both flags in the existing `AddRelewise` callback.
+On the receiving site, enable cache refreshes as follows.
+
+```csharp
+options.UseContentCacheNotifications = true;
+```
+
+Both flags default to `false`. Settings in the callback override application
+configuration. Leave `DisableContentCacheExports` unset in shared code if you
+configure it per instance.
+
+| `UseContentCacheNotifications` | `DisableContentCacheExports` | Automatic Core exports |
+| --- | --- | --- |
+| `false` | Either value | Ordinary publication notifications |
+| `true` | `false` | Cache refreshes for transfers and ordinary edits |
+| `true` | `true` | Neither source on this instance |
+
+To suppress cache exports in code on a specific instance, set
+`options.DisableContentCacheExports = true` there. This does not turn publication
+notifications back on. Neither flag changes `ConfigureSearch()` indexing,
+manual exports or local permanent deletions.
 
 On a load-balanced site, set `UseContentCacheNotifications` to `true` on
 **all instances**. The integration checks Umbraco's server role. A single

@@ -20,6 +20,18 @@ public class RelewiseUmbracoOptionsBuilder
     public bool UseContentKeysAsIds { get; set; }
 
     /// <summary>
+    /// Use content cache refreshes instead of publication notifications for Core exports.
+    /// Enable on receiving sites to include Umbraco Deploy transfers. Defaults to false.
+    /// </summary>
+    public bool UseContentCacheNotifications { get; set; }
+
+    /// <summary>
+    /// Suppress automatic cache exports on this instance without reverting to publication notifications.
+    /// Applies only when <see cref="UseContentCacheNotifications"/> is enabled. Defaults to false.
+    /// </summary>
+    public bool DisableContentCacheExports { get; set; }
+
+    /// <summary>
     /// Maximum additional attempts per integration tracker request. Defaults to two. Set to zero to disable retries.
     /// Retrying after a lost response can repeat a successful write and increase consumption.
     /// </summary>

@@ -216,6 +216,7 @@ public class ExportSystemRegistrationTests
         builder.AddRelewise(options =>
         {
             calls++;
+            options.UseContentCacheNotifications = mode > 0;
             if (mode == 1)
                 options.ConfigureSearch();
             if (mode >= 2)
@@ -247,6 +248,7 @@ public class ExportSystemRegistrationTests
         IExportSystem selected = Assert.Single(provider.GetServices<IExportSystem>());
         Assert.Same(selected, provider.GetRequiredService<IExportSystem>());
         Assert.Equal(mode <= 0, selected.UsesContentNotifications);
+        Assert.False(selected.UsesContentCacheNotifications);
         IndexOptions indexes = provider.GetRequiredService<IOptions<IndexOptions>>().Value;
         Assert.Equal(mode > 0, indexes.GetIndexRegistration(SearchExportOperations.IndexAlias) != null);
         Assert.Equal(mode >= 2, indexes.GetIndexRegistration("articles") != null);

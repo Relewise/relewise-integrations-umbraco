@@ -19,7 +19,7 @@ internal sealed class ContentCacheExportHandler(
 {
     public void Handle(ContentCacheRefresherNotification notification)
     {
-        if (!exports.UsesContentNotifications || notification.MessageType != MessageType.RefreshByPayload ||
+        if (!exports.UsesContentCacheNotifications || notification.MessageType != MessageType.RefreshByPayload ||
             notification.MessageObject is not Payload[] payload)
             return;
 

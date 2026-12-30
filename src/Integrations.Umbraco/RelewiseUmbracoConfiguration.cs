@@ -20,6 +20,8 @@ namespace Relewise.Integrations.Umbraco;
 /// </summary>
 public class RelewiseUmbracoConfiguration
 {
+    internal bool UseContentCacheNotifications { get; }
+    internal bool DisableContentCacheExports { get; }
     internal int IntegrationMaxRetryAttempts { get; }
     internal MappingCollection Mappings { get; }
     internal IExportSystemConfiguration? ExportSystemConfiguration { get; }
@@ -34,6 +36,9 @@ public class RelewiseUmbracoConfiguration
         var options = new RelewiseUmbracoOptionsBuilder
         {
             UseContentKeysAsIds = configuration?.GetValue<bool>("Relewise:Umbraco:UseContentKeysAsIds") ?? false,
+            UseContentCacheNotifications =
+                configuration?.GetValue<bool>(Constants.UseContentCacheNotifications) ?? false,
+            DisableContentCacheExports = configuration?.GetValue<bool>(Constants.DisableContentCacheExports) ?? false,
             IntegrationMaxRetryAttempts = configuration?.GetValue<int?>(Constants.IntegrationMaxRetryAttempts)
                 ?? IntegrationRetryOptions.DefaultMaxRetryAttempts
         };
@@ -43,6 +48,8 @@ public class RelewiseUmbracoConfiguration
             configure(options, provider);
         }
 
+        UseContentCacheNotifications = options.UseContentCacheNotifications;
+        DisableContentCacheExports = options.DisableContentCacheExports;
         IntegrationMaxRetryAttempts = options.IntegrationMaxRetryAttempts;
         UseContentKeysAsIds = options.UseContentKeysAsIds;
 
