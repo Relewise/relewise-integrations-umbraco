@@ -13,15 +13,28 @@ namespace Relewise.Integrations.Umbraco.Indexing;
 internal sealed class NotificationExportSystem : IExportSystem
 {
     private readonly EntityIndexingQueue _queue;
-    public bool UsesContentNotifications => true;
+
+    public bool UsesContentNotifications { get; }
+    public bool UsesContentCacheNotifications { get; }
 
     public NotificationExportSystem(
         NotificationExportOperations operations,
         IBackgroundTaskQueue queue,
         IHostApplicationLifetime lifetime,
-        ILogger<EntityIndexingQueue> logger)
+        ILogger<EntityIndexingQueue> logger,
+        RelewiseUmbracoConfiguration configuration,
+        ContentCacheExportPolicy cachePolicy)
     {
-        _queue = new EntityIndexingQueue(operations, queue, lifetime, logger);
+        UsesContentNotifications = !configuration.UseContentCacheNotifications;
+        UsesContentCacheNotifications = configuration.UseContentCacheNotifications &&
+                                        !configuration.DisableContentCacheExports;
+
+        _queue = new EntityIndexingQueue(
+            operations,
+            queue,
+            lifetime,
+            logger,
+            UsesContentCacheNotifications ? cachePolicy : null);
     }
 
     public Task ExportAsync(

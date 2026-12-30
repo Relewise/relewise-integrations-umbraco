@@ -48,6 +48,15 @@ public static class UmbracoBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(configure);
 
+        builder.Services.AddOptions<IntegrationRetryOptions>()
+            .Configure<RelewiseUmbracoConfiguration>((options, configuration) =>
+                options.MaxRetryAttempts = configuration.IntegrationMaxRetryAttempts)
+            .Validate(
+                options => options.MaxRetryAttempts is >= 0 and < int.MaxValue,
+                "IntegrationMaxRetryAttempts must be a non-negative, finite retry count below Int32.MaxValue.")
+            .ValidateOnStart();
+        builder.Services.TryAddSingleton<IntegrationTransport>();
+
         builder.Services.AddRelewise(options =>
         {
             options.Named.Add(Constants.ClientNames.Integration,
@@ -77,10 +86,14 @@ public static class UmbracoBuilderExtensions
         builder.AddNotificationHandler<ContentDeletedNotification, DeletedEntityIndexingHandler>();
         builder.Services.AddHttpContextAccessor();
         builder.Services.TryAddSingleton<NotificationExportOperations>();
+        builder.Services.TryAddSingleton<ContentCacheExportPolicy>();
         builder.Services.TryAddSingleton<NotificationExportSystem>();
         builder.Services.TryAddSingleton<IExportSystem>(services =>
             services.GetRequiredService<RelewiseUmbracoConfiguration>().ExportSystemConfiguration?.Resolve(services)
             ?? services.GetRequiredService<NotificationExportSystem>());
+
+        // The export system selects the active handler after all AddRelewise callbacks have run.
+        builder.AddNotificationHandler<ContentCacheRefresherNotification, ContentCacheExportHandler>();
         builder.AddNotificationHandler<ContentPublishedNotification, ContentExportNotificationHandler>();
         builder.AddNotificationHandler<ContentUnpublishedNotification, ContentExportNotificationHandler>();
         builder.AddNotificationHandler<ContentMovedNotification, ContentExportNotificationHandler>();

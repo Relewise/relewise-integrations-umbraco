@@ -94,7 +94,7 @@ internal sealed class DeletedEntityIndexingHandler(
 
     private void Queue(RemovalWork work)
     {
-        DeletedEntity[] entities = [.. work.Entities.DistinctBy(entity => (entity.EntityType, entity.Id))];
+        DeletedEntity[] entities = [.. work.Entities.Distinct()];
         Guid[] parents = [.. work.Parents];
 
         indexing.EnqueueDeletion(entities, parents);

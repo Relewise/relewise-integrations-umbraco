@@ -217,14 +217,22 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
                     continue;
                 }
 
-                MappedEntity variant = await MapAsync(
-                    child,
-                    variantMapping,
-                    operation,
-                    version,
-                    synchronize,
-                    publishedCultures: effective,
-                    parentDefinition: definition);
+                MappedEntity variant;
+                try
+                {
+                    variant = await MapAsync(
+                        child,
+                        variantMapping,
+                        operation,
+                        version,
+                        synchronize,
+                        publishedCultures: effective,
+                        parentDefinition: definition);
+                }
+                catch (Exception error) when (EntityMappingException.ShouldWrap(error, operation.CancellationToken))
+                {
+                    throw new EntityMappingException(child.Key, variantMapping.DocumentTypeAlias, error);
+                }
 
                 variant.Synchronize = synchronize && variant.Synchronize;
 

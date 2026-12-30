@@ -117,6 +117,49 @@ dotnet test src/Integrations.Umbraco.DemoStorefront.Tests/Integrations.Umbraco.D
 Both projects run with the default solution command above. These tests need no running
 Umbraco site or Relewise API. They do not replace installed-package and live integration checks.
 
+## Testing distributed cache exports
+
+Follow [Umbraco's load balancing guidance](https://docs.umbraco.com/umbraco-cms/run-in-production/infrastructure-and-ops/server-setup/load-balancing).
+Use an isolated dataset and a staging topology matching Live. Keep the two tests separate.
+
+1. For a Deploy transfer, use two environments with separate databases and datasets. Enable
+   `UseContentCacheNotifications` on the receiver. Transfer a page and an edit, then verify the
+   received title and node key in the receiving dataset without a manual export.
+2. Within the receiver, run at least two CMS instances with the same SQL Server database and
+   dataset, separate local caches and distinct instance identities. Enable cache notifications
+   on each. Check the effective `IServerRoleAccessor.CurrentServerRole` on each instance and
+   wait for a test edit to reach both published caches before measuring traffic.
+3. Record per-instance cache notifications and outbound tracking requests. Correlate by node
+   key and verify the final title in the dataset. With one publisher, only that instance should
+   send the refresh. Count retries, availability queries and verification reads separately.
+4. For several pinned publishers, enable exports on exactly one. Edit on another instance.
+   Verify that the chosen publisher sends the update and the editing instance sends no refresh.
+   Also check permanent deletion on the editor, which uses a separate notification.
+5. On a disposable setup with automatic election, stop the publisher. If the remaining node
+   accepts changes while still a subscriber, publish a uniquely titled edit during that window.
+   Check the role, published cache, outbound requests and destination after election. Without
+   publishing again, verify that the promoted node exports the latest title. Count any repeated
+   updates for other recent keys. Check a new edit after election. Avoid assuming a fixed delay.
+6. Send a burst of 101 saves and publishes from the other node. Repeat with edits and compare
+   each final title with the CMS. Count tracking requests and occurrences of each key in the
+   update payloads. A short uninterrupted burst should fit in two batches. Slower bursts may
+   cross the quiet period or maximum wait and produce additional requests.
+7. Simulate a role lookup failure while the subscriber is waiting for promotion. Verify that
+   polling resumes without another edit. On the publisher, change roles during mapping and
+   while a tracking request is pending. Count canceled attempts separately from accepted
+   writes and verify that the new owner delivers current content. Repeat with a partial batch
+   and check that the interrupted writer resumes only unconfirmed pages.
+8. Return an unknown role at flush time and verify automatic replay without a new edit.
+   Keep the role unreadable beyond the replay window. Verify that expired publisher work
+   logs one warning per outage, ordinary subscriber copies expire quietly and the next
+   publisher does not automatically send expired work.
+9. Return HTTP 503 for a tracking request and count the initial attempt and configured retries.
+   Restore the endpoint and run **Export all mapped entities**. Check the current published
+   titles and count the requests. Verify permanent deletions separately on disposable data.
+
+On hosted Cloud, inspect each instance's logs and repeat the transfer after a restart.
+A local shared-database test cannot verify the platform's routing, Redis or restart behavior.
+
 ## Mapping regression coverage
 
 Exercise extraction helpers with representative published models. Block List/Block Grid tests

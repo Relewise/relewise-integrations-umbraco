@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.DependencyInjection;
 using Relewise.Client;
 using Relewise.Client.Extensions;
 using Relewise.Integrations.Umbraco.Indexing;
@@ -11,7 +10,8 @@ namespace Relewise.Integrations.Umbraco.Services;
 
 internal class ExportContentService(
     IExportSystem exports,
-    IServiceProvider services) : IExportContentService
+    IRelewiseClientFactory clients,
+    IntegrationTransport transport) : IExportContentService
 {
     public async Task<ExportContentResult> ExportAsync(
         ExportContent exportContent,
@@ -41,9 +41,7 @@ internal class ExportContentService(
     {
         try
         {
-            return services.GetRequiredService<IRelewiseClientFactory>()
-                .GetClient<ITracker>(
-                    Constants.ClientNames.Integration);
+            return transport.GetTracker(clients);
         }
         catch (InvalidOperationException) { return null; }
         catch (ArgumentException) { return null; }

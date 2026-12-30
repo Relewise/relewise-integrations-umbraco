@@ -82,8 +82,9 @@ public class SearchExportOperationsTests
         await using var fixture = new Fixture();
         var token = new CancellationToken(true);
 
+        var entity = new DeletedEntity(typeof(Product), "sku", Guid.NewGuid(), Synchronize: true);
         Task operation = delete
-            ? fixture.Writer.DeleteAsync([new DeletedEntity(typeof(Product), "sku", Guid.NewGuid(), true)], token)
+            ? fixture.Writer.DeleteAsync([entity], token)
             : fixture.Writer.ExportAsync([Guid.NewGuid()], token: token);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
@@ -99,10 +100,10 @@ public class SearchExportOperationsTests
         Guid removed = Guid.NewGuid(), draft = Guid.NewGuid();
 
         await fixture.Writer.ApplyChangesAsync(
-            [
-                new ExportChange(removed, ExportChangeImpact.Remove, false),
-                new ExportChange(draft, ExportChangeImpact.Refresh, false)
-            ],
+            new ExportBatch([
+                new ExportChange(removed, ExportChangeImpact.Remove),
+                new ExportChange(draft, ExportChangeImpact.Refresh)
+            ]),
             CancellationToken.None);
 
         var cleanup =
@@ -130,7 +131,7 @@ public class SearchExportOperationsTests
                     product ? typeof(Product) : typeof(Client.DataTypes.Content),
                     "external",
                     Guid.NewGuid(),
-                    false)
+                    Synchronize: false)
             ],
             CancellationToken.None);
 
@@ -156,11 +157,17 @@ public class SearchExportOperationsTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DeletionIsQueuedOnlyAfterSuccessfulCommit(bool completed)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task DeletionIsQueuedOnlyAfterSuccessfulCommit(bool completed, bool reuseId)
     {
-        await using var fixture = new Fixture();
+        await using var fixture = new Fixture(options => options.MapContent("article", mapping =>
+        {
+            if (reuseId)
+                mapping.IdFromProperty("sku");
+        }));
         var transaction = new TestScopeContext();
         var scopes = new Mock<ICoreScopeProvider>();
 
@@ -172,11 +179,16 @@ public class SearchExportOperationsTests
         queue.Setup(value => value.QueueBackgroundWorkItem(It.IsAny<Func<CancellationToken, Task>>()))
             .Callback<Func<CancellationToken, Task>>(value => work = value);
 
-        var node = new Mock<IContent>();
-
-        node.SetupGet(value => value.ContentType.Alias).Returns("article");
-        node.SetupGet(value => value.Id).Returns(42);
-        node.SetupGet(value => value.Key).Returns(Guid.NewGuid());
+        static IContent Article(int id)
+        {
+            var node = new Mock<IContent>();
+            node.SetupGet(value => value.ContentType.Alias).Returns("article");
+            node.SetupGet(value => value.Id).Returns(id);
+            node.SetupGet(value => value.Key).Returns(Guid.NewGuid());
+            node.Setup(value => value.GetValue("sku", culture: null, segment: null, published: false))
+                .Returns("reused");
+            return node.Object;
+        }
 
         var writer = new EntityIndexingQueue(
             fixture.Writer,
@@ -193,7 +205,15 @@ public class SearchExportOperationsTests
             exports.Object,
             NullLogger<DeletedEntityIndexingHandler>.Instance);
 
-        handler.Handle(new ContentDeletedNotification(node.Object, new EventMessages()));
+        IContent original = Article(42);
+        IContent replacement = Article(43);
+        handler.Handle(new ContentDeletedNotification(original, new EventMessages()));
+        if (reuseId)
+        {
+            handler.Handle(new ContentDeletedNotification(replacement, new EventMessages()));
+            handler.Handle(new ContentDeletedNotification(replacement, new EventMessages()));
+        }
+
         Assert.Null(work);
         transaction.ScopeExit(completed);
 
@@ -201,7 +221,18 @@ public class SearchExportOperationsTests
         {
             Assert.NotNull(work);
             await work(CancellationToken.None);
-            Assert.Contains("42", JsonConvert.SerializeObject(Assert.Single(Assert.Single(fixture.Tracked))));
+            Trackable[] actions = Assert.Single(fixture.Tracked);
+            Assert.Equal(reuseId ? 2 : 1, actions.Length);
+            Assert.Contains(original.Key.ToString(), JsonConvert.SerializeObject(actions[0]));
+            if (reuseId)
+            {
+                Assert.All(actions, action => Assert.Contains("reused", JsonConvert.SerializeObject(action)));
+                Assert.Contains(replacement.Key.ToString(), JsonConvert.SerializeObject(actions[1]));
+            }
+            else
+            {
+                Assert.Contains("42", JsonConvert.SerializeObject(actions[0]));
+            }
         }
         else
         {
@@ -214,9 +245,12 @@ public class SearchExportOperationsTests
     {
         await using var fixture = new Fixture();
 
-        await fixture.Writer.DeleteAsync(
-            [new DeletedEntity(typeof(Client.DataTypes.Content), "external-id", Guid.NewGuid(), true)],
-            CancellationToken.None);
+        var entity = new DeletedEntity(
+            typeof(Client.DataTypes.Content),
+            "external-id",
+            Guid.NewGuid(),
+            Synchronize: true);
+        await fixture.Writer.DeleteAsync([entity], CancellationToken.None);
 
         var action =
             Assert.IsType<ContentAdministrativeAction>(Assert.Single(Assert.Single(fixture.Tracked)));
@@ -235,9 +269,8 @@ public class SearchExportOperationsTests
 
         fixture.Reader.Setup(value => value.QueryAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ProductDetailsCollectionResponse([], null));
-        await fixture.Writer.DeleteAsync(
-            [new DeletedEntity(typeof(Product), "external-product", Guid.NewGuid(), false)],
-            CancellationToken.None);
+        var entity = new DeletedEntity(typeof(Product), "external-product", Guid.NewGuid(), Synchronize: false);
+        await fixture.Writer.DeleteAsync([entity], CancellationToken.None);
         Assert.Empty(fixture.Tracked);
         fixture.Reader.Verify(
             value => value.QueryAsync(It.IsAny<ProductQuery>(), It.IsAny<CancellationToken>()),
@@ -709,6 +742,7 @@ public class SearchExportOperationsTests
             services.AddSingleton(Mock.Of<IDocumentNavigationQueryService>());
             services.AddScoped<UmbracoSearchExportSource>();
             services.AddSingleton(Mock.Of<IContentService>());
+            services.AddSingleton<IntegrationTransport>();
             services.AddSingleton<SearchExportOperations>();
             configureServices?.Invoke(services);
             Services = services.BuildServiceProvider(

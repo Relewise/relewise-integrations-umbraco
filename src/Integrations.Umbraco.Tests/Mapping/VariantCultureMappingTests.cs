@@ -13,11 +13,16 @@ namespace Relewise.Integrations.Umbraco.Tests.Mapping;
 public class VariantCultureMappingTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task MapsPublishedChildrenAcrossCulturesAndRetainsOnlyParentCultures(bool englishOnly, bool excluded)
+    [InlineData(false, false, null)]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, null)]
+    [InlineData(true, true, null)]
+    [InlineData(false, false, typeof(InvalidOperationException))]
+    [InlineData(false, false, typeof(TaskCanceledException))]
+    public async Task MapsPublishedChildrenAcrossCulturesAndRetainsOnlyParentCultures(
+        bool englishOnly,
+        bool excluded,
+        Type? expectedFailure)
     {
         IPublishedContent product = Node("product", "en-US", "da-DK");
         IPublishedContent english = Node("variant", "en-US");
@@ -27,6 +32,12 @@ public class VariantCultureMappingTests
         Mock.Get(english).SetupGet(value => value.SortOrder).Returns(2);
         Mock.Get(danish).SetupGet(value => value.SortOrder).Returns(1);
         Mock.Get(invariant).SetupGet(value => value.SortOrder).Returns(3);
+        if (expectedFailure == typeof(TaskCanceledException))
+        {
+            Mock.Get(danish).Setup(value => value.GetProperty("missing"))
+                .Throws(new TaskCanceledException("Variant lookup timed out", new TimeoutException()));
+        }
+
         var draftKey = Guid.NewGuid();
         var unpublishedAncestorKey = Guid.NewGuid();
         IEnumerable<Guid> keys =
@@ -70,7 +81,11 @@ public class VariantCultureMappingTests
             options.MapProduct("product", mapping =>
             {
                 mapping.AdministrativeActions = AdministrativeActionPolicy.None();
-                mapping.VariantsFromChildren("variant");
+                mapping.VariantsFromChildren("variant", variant =>
+                {
+                    if (expectedFailure != null)
+                        variant.IdFromProperty("missing");
+                });
             });
         });
         services.AddSingleton<RelewiseUmbracoConfiguration>();
@@ -83,13 +98,22 @@ public class VariantCultureMappingTests
             operation.ExcludedSources.Add(english.Key);
 
         string[] cultures = englishOnly ? ["en-US"] : ["en-US", "da-DK"];
-        MappedEntity mapped = await new EntityMapper(configuration).MapAsync(
+        Task<MappedEntity> result = new EntityMapper(configuration).MapAsync(
             product,
             configuration.Mappings["product"],
             operation,
             version: 123,
             publishedCultures: cultures);
+        if (expectedFailure != null)
+        {
+            var failure = await Assert.ThrowsAsync<EntityMappingException>(() => result);
+            Assert.Equal(danish.Key, failure.NodeKey);
+            Assert.Equal("variant", failure.DocumentTypeAlias);
+            Assert.IsType(expectedFailure, failure.InnerException);
+            return;
+        }
 
+        MappedEntity mapped = await result;
         Guid[] expected = englishOnly ? [english.Key, invariant.Key] : [danish.Key, english.Key, invariant.Key];
         cache.Verify(value => value.GetById(preview: false, draftKey), Times.Never);
         cache.Verify(value => value.GetById(preview: false, unpublishedAncestorKey), Times.Never);

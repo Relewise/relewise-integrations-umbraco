@@ -12,6 +12,9 @@ internal interface IExportSystem
 {
     bool UsesContentNotifications { get; }
 
+    // Existing Search implementations never consume Core cache refreshes.
+    bool UsesContentCacheNotifications => false;
+
     Task ExportAsync(
         IEnumerable<Guid> keys,
         ContentUpdate.UpdateKind? updateKind,

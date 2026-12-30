@@ -16,12 +16,13 @@ internal sealed class PublishedCultureResolver(
 
     public string?[] Resolve(IPublishedContent source)
     {
+        // The published cache can still contain recycled invariant pages on Umbraco 17.
+        if (!navigation.TryGetAncestorsKeys(source.Key, out IEnumerable<Guid> keys))
+            return [];
+
         _ancestors.TryAdd(source.Key, source);
         if (!source.ContentType.VariesByCulture())
             return [null];
-
-        if (!navigation.TryGetAncestorsKeys(source.Key, out IEnumerable<Guid> keys))
-            return [];
 
         IEnumerable<string> cultures = source.Cultures.Keys;
         foreach (Guid key in keys)

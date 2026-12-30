@@ -64,18 +64,26 @@ internal static class EntityExportMapping
                 cultures = siteCultures;
             }
 
-            MappedEntity mapped = await mapper.MapAsync(
-                source,
-                mapping,
-                operation,
-                version,
-                contentUpdateKind: contentUpdateKind,
-                publishedCultures: cultures);
-            operation.ClaimIdentity(mapping.EntityType, mapped.Id, mapped.NodeKey);
-
-            if (mapped.Entity is Content or Product)
+            MappedEntity mapped;
+            try
             {
-                CoreSearchMetadata.Apply(mapped, entry.Value);
+                mapped = await mapper.MapAsync(
+                    source,
+                    mapping,
+                    operation,
+                    version,
+                    contentUpdateKind: contentUpdateKind,
+                    publishedCultures: cultures);
+                operation.ClaimIdentity(mapping.EntityType, mapped.Id, mapped.NodeKey);
+
+                if (mapped.Entity is Content or Product)
+                {
+                    CoreSearchMetadata.Apply(mapped, entry.Value);
+                }
+            }
+            catch (Exception error) when (EntityMappingException.ShouldWrap(error, token))
+            {
+                throw new EntityMappingException(entry.Key, mapping.DocumentTypeAlias, error);
             }
 
             desired.Add(mapped);

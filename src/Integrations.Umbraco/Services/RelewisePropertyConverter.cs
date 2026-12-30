@@ -15,7 +15,7 @@ namespace Relewise.Integrations.Umbraco.Services;
 
 internal class RelewisePropertyConverter(
     IEnumerable<IRelewisePropertyValueConverter> converters,
-    IServiceProvider? provider = null)
+    IServiceScopeFactory? scopeFactory = null)
     : IRelewisePropertyConverter
 {
     public IReadOnlyDictionary<string, DataValue?> Convert(
@@ -42,7 +42,7 @@ internal class RelewisePropertyConverter(
         string[] cultures,
         CancellationToken token = default)
     {
-        if (provider == null)
+        if (scopeFactory == null)
         {
             return (await ConvertPropertiesAsync(
                 properties,
@@ -55,7 +55,7 @@ internal class RelewisePropertyConverter(
                 token)).Data;
         }
 
-        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
 
         return (await ConvertPropertiesAsync(
             properties,

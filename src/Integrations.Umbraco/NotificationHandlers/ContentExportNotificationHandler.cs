@@ -14,22 +14,47 @@ internal sealed class ContentExportNotificationHandler(IExportSystem exports, IC
     INotificationHandler<ContentMovedNotification>,
     INotificationHandler<ContentMovedToRecycleBinNotification>
 {
-    public void Handle(ContentPublishedNotification notification) =>
-        Queue(notification.PublishedEntities, ExportChangeImpact.RefreshWithDescendants);
+    public void Handle(ContentPublishedNotification notification)
+    {
+        if (exports.UsesContentNotifications)
+            Queue(BranchRoots(notification.PublishedEntities), ExportChangeImpact.RefreshWithDescendants);
+    }
 
-    public void Handle(ContentUnpublishedNotification notification) =>
-        Queue(notification.UnpublishedEntities, ExportChangeImpact.Remove);
+    public void Handle(ContentUnpublishedNotification notification)
+    {
+        if (exports.UsesContentNotifications)
+            Queue(notification.UnpublishedEntities, ExportChangeImpact.Remove);
+    }
 
-    public void Handle(ContentMovedNotification notification) =>
-        Queue(notification.MoveInfoCollection.Select(item => item.Entity), ExportChangeImpact.RefreshWithDescendants);
+    public void Handle(ContentMovedNotification notification)
+    {
+        if (exports.UsesContentNotifications)
+        {
+            Queue(
+                notification.MoveInfoCollection.Select(item => item.Entity),
+                ExportChangeImpact.RefreshWithDescendants);
+        }
+    }
 
-    public void Handle(ContentMovedToRecycleBinNotification notification) =>
-        Queue(notification.MoveInfoCollection.Select(item => item.Entity), ExportChangeImpact.Remove);
+    public void Handle(ContentMovedToRecycleBinNotification notification)
+    {
+        if (exports.UsesContentNotifications)
+            Queue(notification.MoveInfoCollection.Select(item => item.Entity), ExportChangeImpact.Remove);
+    }
+
+    private static IEnumerable<IContent> BranchRoots(IEnumerable<IContent> contents)
+    {
+        IReadOnlyCollection<IContent> pages = contents as IReadOnlyCollection<IContent> ?? [.. contents];
+        if (pages.Count <= EntityIndexingQueue.BatchSize)
+            return pages;
+
+        // Each batch expands descendants. Only skip children covered by a parent in this same publication.
+        HashSet<int> ids = [.. pages.Select(page => page.Id)];
+        return pages.Where(page => page.ParentId <= 0 || !ids.Contains(page.ParentId));
+    }
 
     private void Queue(IEnumerable<IContent> contents, ExportChangeImpact impact)
     {
-        if (!exports.UsesContentNotifications)
-            return;
         ExportChange[] changes =
             [.. contents.Select(content => new ExportChange(content.Key, impact, content.Published))];
         if (scopes.Context is { } context)

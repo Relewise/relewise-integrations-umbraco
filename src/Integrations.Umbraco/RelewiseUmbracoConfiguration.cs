@@ -20,6 +20,9 @@ namespace Relewise.Integrations.Umbraco;
 /// </summary>
 public class RelewiseUmbracoConfiguration
 {
+    internal bool UseContentCacheNotifications { get; }
+    internal bool DisableContentCacheExports { get; }
+    internal int IntegrationMaxRetryAttempts { get; }
     internal MappingCollection Mappings { get; }
     internal IExportSystemConfiguration? ExportSystemConfiguration { get; }
     private readonly HashSet<string> _trackableDocTypes;
@@ -29,10 +32,15 @@ public class RelewiseUmbracoConfiguration
     public RelewiseUmbracoConfiguration(IServiceProvider provider)
 #pragma warning restore 1591
     {
+        var configuration = provider.GetService<IConfiguration>();
         var options = new RelewiseUmbracoOptionsBuilder
         {
-            UseContentKeysAsIds =
-                provider.GetService<IConfiguration>()?.GetValue<bool>("Relewise:Umbraco:UseContentKeysAsIds") ?? false
+            UseContentKeysAsIds = configuration?.GetValue<bool>("Relewise:Umbraco:UseContentKeysAsIds") ?? false,
+            UseContentCacheNotifications =
+                configuration?.GetValue<bool>(Constants.UseContentCacheNotifications) ?? false,
+            DisableContentCacheExports = configuration?.GetValue<bool>(Constants.DisableContentCacheExports) ?? false,
+            IntegrationMaxRetryAttempts = configuration?.GetValue<int?>(Constants.IntegrationMaxRetryAttempts)
+                ?? IntegrationRetryOptions.DefaultMaxRetryAttempts
         };
 
         foreach (Configure configure in provider.GetServices<Configure>())
@@ -40,6 +48,9 @@ public class RelewiseUmbracoConfiguration
             configure(options, provider);
         }
 
+        UseContentCacheNotifications = options.UseContentCacheNotifications;
+        DisableContentCacheExports = options.DisableContentCacheExports;
+        IntegrationMaxRetryAttempts = options.IntegrationMaxRetryAttempts;
         UseContentKeysAsIds = options.UseContentKeysAsIds;
 
         var mappings =

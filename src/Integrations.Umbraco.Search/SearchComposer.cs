@@ -64,6 +64,7 @@ internal sealed class SearchComposer : IComposer
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<RelewiseUmbracoConfiguration>(),
             provider.GetRequiredService<ILogger<SearchExportOperations>>(),
+            provider.GetRequiredService<IntegrationTransport>(),
             clock: provider.GetService<TimeProvider>()));
         services.TryAddScoped<UmbracoSearchExportSource>();
         services.TryAddSingleton<UmbracoSearchExportSystem>();

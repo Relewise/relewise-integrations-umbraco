@@ -20,6 +20,7 @@ using Umbraco.Cms.Core.Search.Configuration;
 using Umbraco.Cms.Core.Search.Indexing;
 #endif
 using Umbraco.Cms.Core.Services.Navigation;
+using Umbraco.Cms.Core.Sync;
 #if UMBRACO_SEARCH_ADDON
 using Umbraco.Cms.Search.Core.Configuration;
 #endif
@@ -195,6 +196,24 @@ public class ExportSystemRegistrationTests
         }
     }
 
+    [Fact]
+    public void RepeatedBootstrapRegistersOneCachePolicyWithoutReadingTheServerRole()
+    {
+        var roles = new Mock<IServerRoleAccessor>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(roles.Object);
+        var builder = new UmbracoSearchTestBuilder(services);
+        builder.AddRelewise();
+        builder.AddRelewise();
+
+        using ServiceProvider provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true });
+        ContentCacheExportPolicy policy = Assert.Single(provider.GetServices<ContentCacheExportPolicy>());
+        Assert.Same(policy, provider.GetRequiredService<ContentCacheExportPolicy>());
+        roles.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(0)]
@@ -216,6 +235,7 @@ public class ExportSystemRegistrationTests
         builder.AddRelewise(options =>
         {
             calls++;
+            options.UseContentCacheNotifications = mode > 0;
             if (mode == 1)
                 options.ConfigureSearch();
             if (mode >= 2)
@@ -235,6 +255,7 @@ public class ExportSystemRegistrationTests
 
         if (mode <= 0)
         {
+            services.AddSingleton(Mock.Of<IServerRoleAccessor>());
             services.AddSingleton<UmbracoSearchExportSystem>(_ => throw new InvalidOperationException("Wrong system"));
         }
         else
@@ -247,6 +268,7 @@ public class ExportSystemRegistrationTests
         IExportSystem selected = Assert.Single(provider.GetServices<IExportSystem>());
         Assert.Same(selected, provider.GetRequiredService<IExportSystem>());
         Assert.Equal(mode <= 0, selected.UsesContentNotifications);
+        Assert.False(selected.UsesContentCacheNotifications);
         IndexOptions indexes = provider.GetRequiredService<IOptions<IndexOptions>>().Value;
         Assert.Equal(mode > 0, indexes.GetIndexRegistration(SearchExportOperations.IndexAlias) != null);
         Assert.Equal(mode >= 2, indexes.GetIndexRegistration("articles") != null);
@@ -361,23 +383,80 @@ public class ExportSystemRegistrationTests
     {
         var exports = new Mock<IExportSystem>();
         exports.SetupGet(value => value.UsesContentNotifications).Returns(notifications);
-        ExportChange[]? received = null;
+        var received = new List<ExportChange>();
         exports.Setup(value => value.EnqueueChanges(It.IsAny<IEnumerable<ExportChange>>()))
-            .Callback<IEnumerable<ExportChange>>(items => received = [.. items]);
+            .Callback<IEnumerable<ExportChange>>(received.AddRange);
         var content = new Mock<IContent>();
         var key = Guid.NewGuid();
         content.SetupGet(value => value.Key).Returns(key);
         content.SetupGet(value => value.Published).Returns(true);
-        var handler = new ContentExportNotificationHandler(exports.Object, Mock.Of<ICoreScopeProvider>());
+        var scopes = new Mock<ICoreScopeProvider>();
+        var handler = new ContentExportNotificationHandler(exports.Object, scopes.Object);
+
         handler.Handle(new ContentPublishedNotification(content.Object, new EventMessages()));
+        handler.Handle(new ContentMovedToRecycleBinNotification(
+            [new MoveToRecycleBinEventInfo<IContent>(content.Object, "-1,42")], new EventMessages()));
+
         if (notifications)
         {
-            Assert.Equal(key, Assert.Single(received!).Id);
+            Assert.Equal(
+                [
+                    new ExportChange(key, ExportChangeImpact.RefreshWithDescendants, Published: true),
+                    new ExportChange(key, ExportChangeImpact.Remove, Published: true)
+                ],
+                received);
         }
         else
         {
-            Assert.Null(received);
+            Assert.Empty(received);
+            scopes.VerifyNoOtherCalls();
+            exports.Verify(value => value.EnqueueChanges(It.IsAny<IEnumerable<ExportChange>>()), Times.Never);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LargePublicationKeepsIndependentRootsAndLaterChildChanges(bool parentFirst)
+    {
+        static IContent Page(int id, int parentId)
+        {
+            var page = new Mock<IContent>();
+            page.SetupGet(value => value.Id).Returns(id);
+            page.SetupGet(value => value.ParentId).Returns(parentId);
+            page.SetupGet(value => value.Key).Returns(Guid.NewGuid());
+            page.SetupGet(value => value.Published).Returns(true);
+            return page.Object;
+        }
+
+        var exports = new Mock<IExportSystem>();
+        exports.SetupGet(value => value.UsesContentNotifications).Returns(true);
+        var received = new List<ExportChange>();
+        exports.Setup(value => value.EnqueueChanges(It.IsAny<IEnumerable<ExportChange>>()))
+            .Callback<IEnumerable<ExportChange>>(received.AddRange);
+        var handler = new ContentExportNotificationHandler(exports.Object, Mock.Of<ICoreScopeProvider>());
+
+        IContent root = Page(id: 1, parentId: -1);
+        IContent child = Page(id: 2, parentId: 1);
+        IContent independent = Page(id: 3, parentId: 900);
+        IContent[] pages = [root, child, .. Enumerable.Range(4, 98).Select(id => Page(id, parentId: 2))];
+        if (!parentFirst)
+            Array.Reverse(pages);
+
+        handler.Handle(new ContentPublishedNotification(pages.Append(independent).ToArray(), new EventMessages()));
+
+        Assert.Equal(
+            [
+                new ExportChange(root.Key, ExportChangeImpact.RefreshWithDescendants, Published: true),
+                new ExportChange(independent.Key, ExportChangeImpact.RefreshWithDescendants, Published: true)
+            ],
+            received);
+
+        received.Clear();
+        handler.Handle(new ContentPublishedNotification(child, new EventMessages()));
+        Assert.Equal(
+            new ExportChange(child.Key, ExportChangeImpact.RefreshWithDescendants, Published: true),
+            Assert.Single(received));
     }
 
     [Theory]
