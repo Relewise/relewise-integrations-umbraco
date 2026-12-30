@@ -20,9 +20,10 @@ public class RelewiseUmbracoOptionsBuilder
     public bool UseContentKeysAsIds { get; set; }
 
     /// <summary>
-    /// Override the retry count configured under <c>Relewise:Umbraco:IntegrationRetries</c>.
+    /// Maximum additional attempts per integration tracker request. Defaults to two. Set to zero to disable retries.
+    /// Retrying after a lost response can repeat a successful write and increase consumption.
     /// </summary>
-    public IntegrationRetryOptions IntegrationRetries { get; } = new();
+    public int IntegrationMaxRetryAttempts { get; set; } = IntegrationRetryOptions.DefaultMaxRetryAttempts;
 
     internal Dictionary<string, ContentTypeBuilder?> ContentBuilders { get; } = new(StringComparer.OrdinalIgnoreCase);
     internal Dictionary<string, MappingDefinition> EntityMappings { get; } = new(StringComparer.OrdinalIgnoreCase);

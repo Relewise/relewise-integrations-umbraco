@@ -2,7 +2,7 @@ namespace Relewise.Integrations.Umbraco;
 
 internal static class Constants
 {
-    public const string IntegrationRetries = "Relewise:Umbraco:IntegrationRetries";
+    public const string IntegrationMaxRetryAttempts = "Relewise:Umbraco:IntegrationMaxRetryAttempts";
     public const string UseContentCacheNotifications = "Relewise:Umbraco:UseContentCacheNotifications";
     public const string DisableContentCacheExports = "Relewise:Umbraco:DisableContentCacheExports";
 

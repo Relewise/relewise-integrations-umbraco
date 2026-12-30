@@ -20,7 +20,7 @@ namespace Relewise.Integrations.Umbraco;
 /// </summary>
 public class RelewiseUmbracoConfiguration
 {
-    internal IntegrationRetryOptions IntegrationRetries { get; }
+    internal int IntegrationMaxRetryAttempts { get; }
     internal MappingCollection Mappings { get; }
     internal IExportSystemConfiguration? ExportSystemConfiguration { get; }
     private readonly HashSet<string> _trackableDocTypes;
@@ -33,16 +33,17 @@ public class RelewiseUmbracoConfiguration
         var configuration = provider.GetService<IConfiguration>();
         var options = new RelewiseUmbracoOptionsBuilder
         {
-            UseContentKeysAsIds = configuration?.GetValue<bool>("Relewise:Umbraco:UseContentKeysAsIds") ?? false
+            UseContentKeysAsIds = configuration?.GetValue<bool>("Relewise:Umbraco:UseContentKeysAsIds") ?? false,
+            IntegrationMaxRetryAttempts = configuration?.GetValue<int?>(Constants.IntegrationMaxRetryAttempts)
+                ?? IntegrationRetryOptions.DefaultMaxRetryAttempts
         };
-        configuration?.GetSection(Constants.IntegrationRetries).Bind(options.IntegrationRetries);
 
         foreach (Configure configure in provider.GetServices<Configure>())
         {
             configure(options, provider);
         }
 
-        IntegrationRetries = options.IntegrationRetries;
+        IntegrationMaxRetryAttempts = options.IntegrationMaxRetryAttempts;
         UseContentKeysAsIds = options.UseContentKeysAsIds;
 
         var mappings =

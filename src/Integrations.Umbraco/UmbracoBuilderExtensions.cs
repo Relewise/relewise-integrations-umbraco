@@ -51,10 +51,10 @@ public static class UmbracoBuilderExtensions
 
         builder.Services.AddOptions<IntegrationRetryOptions>()
             .Configure<RelewiseUmbracoConfiguration>((options, configuration) =>
-                options.MaxRetryAttempts = configuration.IntegrationRetries.MaxRetryAttempts)
+                options.MaxRetryAttempts = configuration.IntegrationMaxRetryAttempts)
             .Validate(
                 options => options.MaxRetryAttempts is >= 0 and < int.MaxValue,
-                "MaxRetryAttempts must be a non-negative, finite retry count below Int32.MaxValue.")
+                "IntegrationMaxRetryAttempts must be a non-negative, finite retry count below Int32.MaxValue.")
             .ValidateOnStart();
         builder.Services.TryAddSingleton<IntegrationTransport>();
 

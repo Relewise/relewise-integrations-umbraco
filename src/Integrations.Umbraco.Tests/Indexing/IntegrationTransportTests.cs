@@ -24,7 +24,7 @@ public class IntegrationTransportTests
         var builder = new UmbracoSearchTestBuilder(services);
         services.AddSingleton(builder.Config);
         if (disable)
-            builder.Config["Relewise:Umbraco:IntegrationRetries:MaxRetryAttempts"] = "0";
+            builder.Config["Relewise:Umbraco:IntegrationMaxRetryAttempts"] = "0";
 
         builder.AddRelewise();
         services.AddRelewise(options =>
@@ -45,18 +45,25 @@ public class IntegrationTransportTests
 
     [Theory]
     [InlineData(429, null, 2)]
+    [InlineData(503, null, 3, null)]
     [InlineData(408, 2, 3)]
     [InlineData(503, 3, 4)]
-    public async Task BuilderCanOverrideTheConfiguredRetryCount(int status, int? retryCount, int expected)
+    public async Task BuilderCanOverrideTheConfiguredRetryCount(
+        int status,
+        int? retryCount,
+        int expected,
+        string? configured = "1")
     {
         var services = new ServiceCollection();
         var builder = new UmbracoSearchTestBuilder(services);
         services.AddSingleton(builder.Config);
-        builder.Config["Relewise:Umbraco:IntegrationRetries:MaxRetryAttempts"] = "1";
+        if (configured != null)
+            builder.Config["Relewise:Umbraco:IntegrationMaxRetryAttempts"] = configured;
+
         builder.AddRelewise(options =>
         {
             if (retryCount.HasValue)
-                options.IntegrationRetries.MaxRetryAttempts = retryCount.Value;
+                options.IntegrationMaxRetryAttempts = retryCount.Value;
         });
 
         using ServiceProvider provider = services.BuildServiceProvider();
@@ -75,11 +82,12 @@ public class IntegrationTransportTests
     public async Task StartupRejectsInvalidRetryCounts(string value)
     {
         HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(settings: null);
-        builder.Configuration["Relewise:Umbraco:IntegrationRetries:MaxRetryAttempts"] = value;
+        builder.Configuration["Relewise:Umbraco:IntegrationMaxRetryAttempts"] = value;
         new UmbracoSearchTestBuilder(builder.Services).AddRelewise();
 
         using IHost host = builder.Build();
-        await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() => host.StartAsync());
+        Assert.Contains("IntegrationMaxRetryAttempts", error.Message);
     }
 
     [Theory]

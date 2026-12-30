@@ -251,24 +251,22 @@ honors `Retry-After` within the tracker timeout. A lost response can result
 in duplicate writes and extra consumption. Behavioral tracking, data queries
 and custom HTTP clients keep their existing policies.
 
-To allow one retry per request, set `MaxRetryAttempts` in `appsettings.json`
+To allow one retry per request, set `IntegrationMaxRetryAttempts` in `appsettings.json`
 and restart the site.
 
 ```json
 {
   "Relewise": {
     "Umbraco": {
-      "IntegrationRetries": {
-        "MaxRetryAttempts": 1
-      }
+      "IntegrationMaxRetryAttempts": 1
     }
   }
 }
 ```
 
-`MaxRetryAttempts` counts additional attempts per HTTP request. It defaults to
+`IntegrationMaxRetryAttempts` counts additional attempts per HTTP request. It defaults to
 `2`. Set it to `0` to disable automatic retries. To override the configuration
-in the `AddRelewise` callback, set `options.IntegrationRetries.MaxRetryAttempts`.
+in the `AddRelewise` callback, set `options.IntegrationMaxRetryAttempts`.
 
 ### After an export fails
 
