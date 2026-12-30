@@ -397,6 +397,51 @@ public class ExportSystemRegistrationTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void LargePublicationKeepsIndependentRootsAndLaterChildChanges(bool parentFirst)
+    {
+        static IContent Page(int id, int parentId)
+        {
+            var page = new Mock<IContent>();
+            page.SetupGet(value => value.Id).Returns(id);
+            page.SetupGet(value => value.ParentId).Returns(parentId);
+            page.SetupGet(value => value.Key).Returns(Guid.NewGuid());
+            page.SetupGet(value => value.Published).Returns(true);
+            return page.Object;
+        }
+
+        var exports = new Mock<IExportSystem>();
+        exports.SetupGet(value => value.UsesContentNotifications).Returns(true);
+        var received = new List<ExportChange>();
+        exports.Setup(value => value.EnqueueChanges(It.IsAny<IEnumerable<ExportChange>>()))
+            .Callback<IEnumerable<ExportChange>>(received.AddRange);
+        var handler = new ContentExportNotificationHandler(exports.Object, Mock.Of<ICoreScopeProvider>());
+
+        IContent root = Page(id: 1, parentId: -1);
+        IContent child = Page(id: 2, parentId: 1);
+        IContent independent = Page(id: 3, parentId: 900);
+        IContent[] pages = [root, child, .. Enumerable.Range(4, 98).Select(id => Page(id, parentId: 2))];
+        if (!parentFirst)
+            Array.Reverse(pages);
+
+        handler.Handle(new ContentPublishedNotification(pages.Append(independent).ToArray(), new EventMessages()));
+
+        Assert.Equal(
+            [
+                new ExportChange(root.Key, ExportChangeImpact.RefreshWithDescendants, Published: true),
+                new ExportChange(independent.Key, ExportChangeImpact.RefreshWithDescendants, Published: true)
+            ],
+            received);
+
+        received.Clear();
+        handler.Handle(new ContentPublishedNotification(child, new EventMessages()));
+        Assert.Equal(
+            new ExportChange(child.Key, ExportChangeImpact.RefreshWithDescendants, Published: true),
+            Assert.Single(received));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void ContentExportsWaitForCommitAndDiscardRolledBackChanges(bool completed)
     {
         var transaction = new TestScopeContext();

@@ -29,7 +29,7 @@ internal sealed class EntityIndexingQueue(
     {
     }
 
-    private const int BatchSize = 100;
+    public const int BatchSize = 100;
     private readonly Lock _sync = new();
     private readonly Queue<Work> _pending = new();
     private readonly SemaphoreSlim _processing = new(1, 1);
