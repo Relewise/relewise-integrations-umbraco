@@ -102,6 +102,8 @@ public class NotificationExportOperationsTests
         int publishWrites,
         int cacheWrites)
     {
+        var roles = new Mock<IServerRoleAccessor>();
+        roles.SetupGet(value => value.CurrentServerRole).Returns(ServerRole.Single);
         var requests = new RequestCounter();
         using var client = new HttpClient(requests);
         var tracker = new Tracker(Guid.NewGuid(), "test", "https://localhost/") { OverriddenHttpClient = client };
@@ -126,7 +128,7 @@ public class NotificationExportOperationsTests
             services.AddSingleton(Mock.Of<IHostApplicationLifetime>());
             services.AddSingleton(Mock.Of<IBackgroundTaskQueue>());
             services.AddSingleton(Mock.Of<ICoreScopeProvider>());
-            services.AddSingleton(Mock.Of<IServerRoleAccessor>(roles => roles.CurrentServerRole == ServerRole.Single));
+            services.AddSingleton(new ContentCacheExportPolicy(roles.Object));
             services.AddSingleton(clients.Object);
         }, options => options.MapBrand("article", mapping => mapping.UseMapper<CultureMapper>()));
 
@@ -155,6 +157,7 @@ public class NotificationExportOperationsTests
 
         await fixture.DispatchAsync(new ContentDeletedNotification(editable, new EventMessages()));
         Assert.Equal(publishWrites + cacheWrites + 1, requests.Count);
+        roles.VerifyGet(value => value.CurrentServerRole, cacheWrites == 0 ? Times.Never() : Times.AtLeastOnce());
         clients.Verify(value => value.GetClient<IDataAccessor>(It.IsAny<string>()), Times.Never);
     }
 

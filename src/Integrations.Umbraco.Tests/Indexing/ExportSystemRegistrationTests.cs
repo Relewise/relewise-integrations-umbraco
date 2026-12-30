@@ -20,6 +20,7 @@ using Umbraco.Cms.Core.Search.Configuration;
 using Umbraco.Cms.Core.Search.Indexing;
 #endif
 using Umbraco.Cms.Core.Services.Navigation;
+using Umbraco.Cms.Core.Sync;
 #if UMBRACO_SEARCH_ADDON
 using Umbraco.Cms.Search.Core.Configuration;
 #endif
@@ -195,6 +196,24 @@ public class ExportSystemRegistrationTests
         }
     }
 
+    [Fact]
+    public void RepeatedBootstrapRegistersOneCachePolicyWithoutReadingTheServerRole()
+    {
+        var roles = new Mock<IServerRoleAccessor>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(roles.Object);
+        var builder = new UmbracoSearchTestBuilder(services);
+        builder.AddRelewise();
+        builder.AddRelewise();
+
+        using ServiceProvider provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true });
+        ContentCacheExportPolicy policy = Assert.Single(provider.GetServices<ContentCacheExportPolicy>());
+        Assert.Same(policy, provider.GetRequiredService<ContentCacheExportPolicy>());
+        roles.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(0)]
@@ -236,6 +255,7 @@ public class ExportSystemRegistrationTests
 
         if (mode <= 0)
         {
+            services.AddSingleton(Mock.Of<IServerRoleAccessor>());
             services.AddSingleton<UmbracoSearchExportSystem>(_ => throw new InvalidOperationException("Wrong system"));
         }
         else
