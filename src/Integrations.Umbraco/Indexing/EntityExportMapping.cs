@@ -81,7 +81,7 @@ internal static class EntityExportMapping
                     CoreSearchMetadata.Apply(mapped, entry.Value);
                 }
             }
-            catch (Exception error) when (error is not (OperationCanceledException or EntityMappingException))
+            catch (Exception error) when (EntityMappingException.ShouldWrap(error, token))
             {
                 throw new EntityMappingException(entry.Key, mapping.DocumentTypeAlias, error);
             }

@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 
 namespace Relewise.Integrations.Umbraco.Mapping;
 
@@ -8,4 +9,9 @@ internal sealed class EntityMappingException(Guid nodeKey, string documentTypeAl
 {
     public Guid NodeKey { get; } = nodeKey;
     public string DocumentTypeAlias { get; } = documentTypeAlias;
+
+    // A mapper dependency can time out while the export itself is still active.
+    public static bool ShouldWrap(Exception error, CancellationToken token) =>
+        error is not EntityMappingException &&
+        (error is not OperationCanceledException || !token.IsCancellationRequested);
 }

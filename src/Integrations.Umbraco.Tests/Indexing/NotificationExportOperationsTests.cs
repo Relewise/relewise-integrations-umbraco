@@ -220,12 +220,15 @@ public class NotificationExportOperationsTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MappingFailureLogsTheSourceAndPreservesTheOriginalException(bool cancel)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task MappingFailureLogsTheSourceAndPreservesTheOriginalException(bool cancel, bool timeout)
     {
         using var stopping = new CancellationTokenSource();
-        var error = new FormatException("Invalid field");
+        Exception error = timeout
+            ? new TaskCanceledException("Mapper dependency timed out", new TimeoutException())
+            : new FormatException("Invalid field");
         var mapper = new Mock<IEntityMapper<Brand>>();
         ISetup<IEntityMapper<Brand>, Task> setup = mapper.Setup(value =>
             value.MapAsync(It.IsAny<EntityMappingContext<Brand>>(), It.IsAny<CancellationToken>()));
@@ -264,7 +267,7 @@ public class NotificationExportOperationsTests
         }
         else
         {
-            Assert.Same(error, await Assert.ThrowsAsync<FormatException>(() => export));
+            Assert.Same(error, await Assert.ThrowsAsync(error.GetType(), () => export));
             IInvocation log = Assert.Single(logger.Invocations);
             Assert.Equal(LogLevel.Error, log.Arguments[0]);
             Assert.Same(error, log.Arguments[3]);

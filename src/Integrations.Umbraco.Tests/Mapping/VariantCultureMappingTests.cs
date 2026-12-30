@@ -13,15 +13,16 @@ namespace Relewise.Integrations.Umbraco.Tests.Mapping;
 public class VariantCultureMappingTests
 {
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, true)]
+    [InlineData(false, false, null)]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, null)]
+    [InlineData(true, true, null)]
+    [InlineData(false, false, typeof(InvalidOperationException))]
+    [InlineData(false, false, typeof(TaskCanceledException))]
     public async Task MapsPublishedChildrenAcrossCulturesAndRetainsOnlyParentCultures(
         bool englishOnly,
         bool excluded,
-        bool missingVariantId)
+        Type? expectedFailure)
     {
         IPublishedContent product = Node("product", "en-US", "da-DK");
         IPublishedContent english = Node("variant", "en-US");
@@ -31,6 +32,12 @@ public class VariantCultureMappingTests
         Mock.Get(english).SetupGet(value => value.SortOrder).Returns(2);
         Mock.Get(danish).SetupGet(value => value.SortOrder).Returns(1);
         Mock.Get(invariant).SetupGet(value => value.SortOrder).Returns(3);
+        if (expectedFailure == typeof(TaskCanceledException))
+        {
+            Mock.Get(danish).Setup(value => value.GetProperty("missing"))
+                .Throws(new TaskCanceledException("Variant lookup timed out", new TimeoutException()));
+        }
+
         var draftKey = Guid.NewGuid();
         var unpublishedAncestorKey = Guid.NewGuid();
         IEnumerable<Guid> keys =
@@ -76,7 +83,7 @@ public class VariantCultureMappingTests
                 mapping.AdministrativeActions = AdministrativeActionPolicy.None();
                 mapping.VariantsFromChildren("variant", variant =>
                 {
-                    if (missingVariantId)
+                    if (expectedFailure != null)
                         variant.IdFromProperty("missing");
                 });
             });
@@ -97,12 +104,12 @@ public class VariantCultureMappingTests
             operation,
             version: 123,
             publishedCultures: cultures);
-        if (missingVariantId)
+        if (expectedFailure != null)
         {
             var failure = await Assert.ThrowsAsync<EntityMappingException>(() => result);
             Assert.Equal(danish.Key, failure.NodeKey);
             Assert.Equal("variant", failure.DocumentTypeAlias);
-            Assert.IsType<InvalidOperationException>(failure.InnerException);
+            Assert.IsType(expectedFailure, failure.InnerException);
             return;
         }
 

@@ -229,7 +229,7 @@ internal sealed class EntityMapper(RelewiseUmbracoConfiguration configuration)
                         publishedCultures: effective,
                         parentDefinition: definition);
                 }
-                catch (Exception error) when (error is not OperationCanceledException)
+                catch (Exception error) when (EntityMappingException.ShouldWrap(error, operation.CancellationToken))
                 {
                     throw new EntityMappingException(child.Key, variantMapping.DocumentTypeAlias, error);
                 }
